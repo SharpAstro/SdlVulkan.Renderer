@@ -284,8 +284,8 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     // main, and what the idle pacing's settle time is measured from. 0 for never.
     private long _lastSystemEventTimestamp;
 
-    // When the loop last dispatched an event of the system's, on TimeProvider's clock: the caret blinks from it and rests
-    // CaretRestsAfter later. Set when the loop starts too, so a field focused from the start comes to rest.
+    // When the loop last dispatched an event of the system's, on TimeProvider's clock: the caret rests CaretRestsAfter
+    // later. Its blink stays on the clock's own epoch (CaretBlink.PhaseAt), not anchored to this: a wake may land in a hidden phase. Set when the loop starts too, so a field focused from the start comes to rest.
     private long _lastCaretInput;
 
     /// <summary>
