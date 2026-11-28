@@ -20,7 +20,7 @@ internal static class CaretBlinkPacing
     /// pilot-gui's Ideas page, whose search box keeps the keyboard, that was ten of every twelve frames of an idle window, each a
     /// full repaint of the page.
     /// </summary>
-    internal static readonly TimeSpan RestsAfter = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultRestsAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>The phase a resting caret is painted in: even, so drawn (<see cref="CaretBlink.IsVisible"/>), and never one a blinking caret is in.</summary>
     internal const long RestingPhase = -2;
@@ -29,41 +29,66 @@ internal static class CaretBlinkPacing
     internal static bool HasFocusedField(WindowUiSettings? ui) => ui?.Focus.Current is not null;
 
     /// <summary>
-    /// The phase now: the clock's blink, or <see cref="RestingPhase"/> once <see cref="RestsAfter"/> has passed since the last
-    /// input at <paramref name="lastInput"/> (on <paramref name="clock"/>'s timestamp; 0 for none known, which never rests).
+    /// The phase now: the clock's blink, or <see cref="RestingPhase"/> once <paramref name="restsAfter"/> (the default when null;
+    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> never) has passed since the last input at <paramref name="lastInput"/>
+    /// (on <paramref name="clock"/>'s timestamp; 0 for none known, which never rests).
     /// </summary>
-    internal static long PhaseAt(TimeProvider clock, long lastInput = 0) =>
-        Resting(clock, lastInput) ? RestingPhase : CaretBlink.PhaseAt(clock);
+    internal static long PhaseAt(TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null) =>
+        Resting(clock, lastInput, restsAfter) ? RestingPhase : CaretBlink.PhaseAt(clock);
 
-    /// <summary>Whether the caret rests: <see cref="RestsAfter"/> has passed since the last input.</summary>
-    internal static bool Resting(TimeProvider clock, long lastInput) =>
-        lastInput != 0 && clock.GetTimestamp() - lastInput >= (long)(RestsAfter.TotalSeconds * clock.TimestampFrequency);
+    /// <summary>Whether the caret rests: <paramref name="restsAfter"/> has passed since the last input.</summary>
+    internal static bool Resting(TimeProvider clock, long lastInput, TimeSpan? restsAfter = null)
+    {
+        var after = restsAfter ?? DefaultRestsAfter;
+        return lastInput != 0 && after >= TimeSpan.Zero && clock.GetTimestamp() - lastInput >= (long)(after.TotalSeconds * clock.TimestampFrequency);
+    }
 
     /// <summary>Whether a frame is owed now: a field has the keyboard and the phase moved since the last paint.</summary>
-    internal static bool FrameOwed(WindowUiSettings? ui, long paintedPhase, TimeProvider clock, long lastInput = 0)
-        => HasFocusedField(ui) && PhaseAt(clock, lastInput) != paintedPhase;
+    internal static bool FrameOwed(WindowUiSettings? ui, long paintedPhase, TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
+        => HasFocusedField(ui) && PhaseAt(clock, lastInput, restsAfter) != paintedPhase;
 
     /// <summary>
     /// Milliseconds from now to the next phase change, at least 1: the blink's next turn, or the caret coming to rest if that
     /// is sooner (its resting phase may need the frame that draws it on).
     /// </summary>
-    internal static int MillisecondsToNextChange(TimeProvider clock, long lastInput = 0)
+    internal static int MillisecondsToNextChange(TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
     {
         var now = (long)(clock.GetTimestamp() * (1000.0 / clock.TimestampFrequency));
         var into = now % CaretBlink.PhaseMilliseconds;
         var next = CaretBlink.PhaseMilliseconds - into;
-        if (lastInput != 0)
+        var after = restsAfter ?? DefaultRestsAfter;
+        if (lastInput != 0 && after >= TimeSpan.Zero)
         {
             var sinceInput = (clock.GetTimestamp() - lastInput) * 1000.0 / clock.TimestampFrequency;
-            next = Math.Min(next, (long)Math.Ceiling(RestsAfter.TotalMilliseconds - sinceInput));
+            next = Math.Min(next, (long)Math.Ceiling(after.TotalMilliseconds - sinceInput));
         }
         return (int)Math.Max(1, next);
     }
 
-    /// <summary>The per-frame step: sets the window's phase from the clock and returns it, the phase the frame paints in.</summary>
-    internal static long Step(WindowUiSettings ui, TimeProvider clock, long lastInput = 0)
+    /// <summary>
+    /// The loop's caret decision for one window on one pass, given the wait it would sleep (<paramref name="waitMs"/>): whether
+    /// the caret owes a frame, and the wait to sleep. A focused, blinking caret that owes nothing yet caps the wait at the next
+    /// phase change (never above 16 ms, the loop's base); a resting one, or a window with no focused field, leaves it alone.
+    /// </summary>
+    internal static (bool Owed, int WaitMs) Decide(WindowUiSettings? ui, long paintedPhase, TimeProvider clock, long lastInput, TimeSpan? restsAfter, int waitMs)
     {
-        var phase = PhaseAt(clock, lastInput);
+        if (!HasFocusedField(ui))
+        {
+            return (false, waitMs);
+        }
+        if (FrameOwed(ui, paintedPhase, clock, lastInput, restsAfter))
+        {
+            return (true, waitMs);
+        }
+        return Resting(clock, lastInput, restsAfter)
+            ? (false, waitMs)
+            : (false, Math.Clamp(Math.Min(waitMs, MillisecondsToNextChange(clock, lastInput, restsAfter)), 1, 16));
+    }
+
+    /// <summary>The per-frame step: sets the window's phase from the clock and returns it, the phase the frame paints in.</summary>
+    internal static long Step(WindowUiSettings ui, TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
+    {
+        var phase = PhaseAt(clock, lastInput, restsAfter);
         ui.CaretPhase = phase;
         return phase;
     }
