@@ -7,6 +7,15 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.123
+
+**The caret rests (#220).** A focused field's caret stops blinking and rests, drawn, once `SdlEventLoop.CaretRestsAfter`
+(5 s by default, Windows' default caret timeout) has passed since the loop last dispatched an event of the system's; resting,
+it owes at most the frame that draws it on and no longer caps the loop's wait at 16 ms, and the next event wakes it.
+`Timeout.InfiniteTimeSpan` keeps the old behaviour. A host that keeps a field focused drew two full frames a second for as
+long as its window was open: pilot-gui's Ideas page went from 10 to 13 frames per 5 s, idle, to 2 to 5, and from 0.37 to 0.15
+cores. The loop's per-pass caret decision is `CaretBlinkPacing.Decide`.
+
 ## 7.122
 
 **Memory counters, fewest swapchain images and Trim (#218).** `VkRenderer.MemoryStats` reports atlas pages and bytes, the Slug

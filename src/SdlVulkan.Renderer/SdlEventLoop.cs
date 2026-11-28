@@ -285,8 +285,15 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     private long _lastSystemEventTimestamp;
 
     // When the loop last dispatched an event of the system's, on TimeProvider's clock: the caret blinks from it and rests
-    // CaretBlinkPacing.RestsAfter later. Set when the loop starts too, so a field focused from the start comes to rest.
+    // CaretRestsAfter later. Set when the loop starts too, so a field focused from the start comes to rest.
     private long _lastCaretInput;
+
+    /// <summary>
+    /// How long after the last event of the system's (input, a window event) a focused field's caret stops blinking and rests,
+    /// drawn, owing no more frames: 5 s by default, Windows' default caret timeout. <see cref="Timeout.InfiniteTimeSpan"/> keeps
+    /// it blinking for as long as the field has the keyboard, as before 7.123.
+    /// </summary>
+    public TimeSpan CaretRestsAfter { get; set; } = CaretBlinkPacing.DefaultRestsAfter;
 
     /// <summary>
     /// Wakes the loop from any thread and has it ask its windows' <see cref="SdlWindowView.CheckNeedsRedraw"/>: something
@@ -435,13 +442,12 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             {
                 // The caret: only a window whose field has the keyboard asks for anything. The wait is capped at the loop's
                 // base 16 ms, so the loop wakes at that rate while a field is focused; a frame is drawn only at a phase change.
-                // A caret at rest (no input for CaretBlinkPacing.RestsAfter) owes nothing more and wakes nothing.
-                if (!v.IsGpuWedged && v.Ui is { } caretUi && !v.Window.IsMinimizedOrHidden && CaretBlinkPacing.HasFocusedField(caretUi))
+                // A caret at rest (no input for CaretRestsAfter) owes nothing more and wakes nothing (CaretBlinkPacing.Decide).
+                if (!v.IsGpuWedged && v.Ui is { } caretUi && !v.Window.IsMinimizedOrHidden)
                 {
-                    if (CaretBlinkPacing.FrameOwed(caretUi, v.PaintedCaretPhase, TimeProvider, _lastCaretInput))
+                    (var caretOwed, waitMs) = CaretBlinkPacing.Decide(caretUi, v.PaintedCaretPhase, TimeProvider, _lastCaretInput, CaretRestsAfter, waitMs);
+                    if (caretOwed)
                         v.ArmForCheck();
-                    else if (!CaretBlinkPacing.Resting(TimeProvider, _lastCaretInput))
-                        waitMs = Math.Clamp(Math.Min(waitMs, CaretBlinkPacing.MillisecondsToNextChange(TimeProvider, _lastCaretInput)), 1, 16);
                 }
                 if (v.IsGpuWedged || !v.NeedsRedraw || nowTick < v.NextRenderAttemptTick || v.Window.IsMinimizedOrHidden) continue;
                 PaceForCost(v);
@@ -520,7 +526,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 var processorAtStart = Environment.CpuUsage.TotalTime;
                 v.NeedsRedraw = false;
                 // Committed to a frame: let the app configure it before the pass opens.
-                var caretPhase = v.Ui is { } ui ? CaretBlinkPacing.Step(ui, TimeProvider, _lastCaretInput) : CaretBlinkPacing.NeverPainted;
+                var caretPhase = v.Ui is { } ui ? CaretBlinkPacing.Step(ui, TimeProvider, _lastCaretInput, CaretRestsAfter) : CaretBlinkPacing.NeverPainted;
                 v.OnBeforeFrame?.Invoke();
                 if (RenderView(v))
                 {

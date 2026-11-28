@@ -30,7 +30,7 @@ public class CaretBlinkPacingTests
         var input = clock.GetTimestamp();
         var painted = CaretBlinkPacing.Step(ui, clock, input);
 
-        clock.Advance(CaretBlinkPacing.RestsAfter - TimeSpan.FromMilliseconds(1));
+        clock.Advance(CaretBlinkPacing.DefaultRestsAfter - TimeSpan.FromMilliseconds(1));
         CaretBlinkPacing.Resting(clock, input).ShouldBeFalse();
         // The wait before the next change never runs past the moment it comes to rest.
         CaretBlinkPacing.MillisecondsToNextChange(clock, input).ShouldBeLessThanOrEqualTo(1);
@@ -57,11 +57,48 @@ public class CaretBlinkPacingTests
     }
 
     [Fact]
+    public void TheLoopsDecisionCapsTheWaitWhileItBlinksAndLeavesItAloneAtRestOrUnfocused()
+    {
+        // The part of the loop that takes the 16 ms wake away: a resting caret leaves the loop's wait as it was.
+        var (ui, clock) = FocusedAtBoundary();
+        var input = clock.GetTimestamp();
+        var painted = CaretBlinkPacing.Step(ui, clock, input);
+
+        // Blinking and owing nothing yet: the wait is capped at the next change, never above the loop's base.
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).ShouldBe((false, 16));
+
+        // At a phase change: a frame is owed.
+        clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+        CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).Owed.ShouldBeTrue();
+
+        // At rest and drawn: nothing owed, and the wait untouched.
+        clock.Advance(CaretBlinkPacing.DefaultRestsAfter);
+        painted = CaretBlinkPacing.Step(ui, clock, input);
+        CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).ShouldBe((false, 1000));
+
+        // No field with the keyboard: nothing at all.
+        CaretBlinkPacing.Decide(new WindowUiSettings(), painted, clock, input, null, 1000).ShouldBe((false, 1000));
+    }
+
+    [Fact]
+    public void AnInfiniteRestTimeKeepsTheCaretBlinkingAsBefore()
+    {
+        var (ui, clock) = FocusedAtBoundary();
+        var input = clock.GetTimestamp();
+        var painted = CaretBlinkPacing.Step(ui, clock, input, System.Threading.Timeout.InfiniteTimeSpan);
+        clock.Advance(CaretBlinkPacing.DefaultRestsAfter * 10 + TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+
+        CaretBlinkPacing.Resting(clock, input, System.Threading.Timeout.InfiniteTimeSpan).ShouldBeFalse();
+        CaretBlinkPacing.FrameOwed(ui, painted, clock, input, System.Threading.Timeout.InfiniteTimeSpan).ShouldBeTrue();
+    }
+
+    [Fact]
     public void WithNoInputKnownACaretNeverRests()
     {
         var (ui, clock) = FocusedAtBoundary();
         var painted = CaretBlinkPacing.Step(ui, clock);
-        clock.Advance(CaretBlinkPacing.RestsAfter + TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+        clock.Advance(CaretBlinkPacing.DefaultRestsAfter + TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
         CaretBlinkPacing.Resting(clock, 0).ShouldBeFalse();
         CaretBlinkPacing.FrameOwed(ui, painted, clock).ShouldBeTrue();
     }
