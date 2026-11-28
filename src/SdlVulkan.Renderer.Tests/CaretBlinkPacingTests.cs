@@ -50,7 +50,7 @@ public class CaretBlinkPacingTests
             CaretBlinkPacing.FrameOwed(ui, painted, clock, input).ShouldBeFalse();
         }
 
-        // Input wakes it: it blinks again from there.
+        // Input wakes it: it blinks again (on the clock's own phase, not anchored to the input).
         var typed = clock.GetTimestamp();
         CaretBlinkPacing.Resting(clock, typed).ShouldBeFalse();
         CaretBlinkPacing.FrameOwed(ui, painted, clock, typed).ShouldBeTrue();
@@ -71,6 +71,15 @@ public class CaretBlinkPacingTests
         // At a phase change: a frame is owed.
         clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
         CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).Owed.ShouldBeTrue();
+
+        // The cap of the wait ending at the moment of rest: 5 ms before it, with the paint current, Decide waits 5 ms.
+        {
+            var (ui2, clock2) = FocusedAtBoundary();
+            var input2 = clock2.GetTimestamp();
+            clock2.Advance(CaretBlinkPacing.DefaultRestsAfter - TimeSpan.FromMilliseconds(5));
+            var painted2 = CaretBlinkPacing.Step(ui2, clock2, input2);
+            CaretBlinkPacing.Decide(ui2, painted2, clock2, input2, null, 1000).ShouldBe((false, 5));
+        }
 
         // At rest and drawn: nothing owed, and the wait untouched.
         clock.Advance(CaretBlinkPacing.DefaultRestsAfter);
@@ -158,5 +167,29 @@ public class CaretBlinkPacingTests
             CaretBlinkPacing.FrameOwed(null, CaretBlinkPacing.NeverPainted, clock).ShouldBeFalse();
             clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
         }
+    }
+
+    /// <summary>A clock whose timestamp moves on every read, to hold that a decision reads it once.</summary>
+    private sealed class TickingClock(long start, long stepTicks) : TimeProvider
+    {
+        private long _now = start;
+        public int Reads;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() { Reads++; var t = _now; _now += stepTicks; return t; }
+    }
+
+    [Fact]
+    public void DecideReadsTheClockOnceSoTheMomentOfRestCannotStraddleItsParts()
+    {
+        var ui = new WindowUiSettings();
+        FocusField(ui);
+        const long start = 1_000_000;
+        var clock = new TickingClock(start, 1);
+        // 1 ms short of rest at the first reading, the paint current: one reading says "not owed, wait 1 ms". A decision that
+        // read again would see the rest on a later reading, and answer (false, 1000): no cap, no frame to draw the caret on.
+        var input = start - 4999;
+        var painted = CaretBlink.PhaseAt(start, clock.TimestampFrequency);
+        CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).ShouldBe((false, 1));
+        clock.Reads.ShouldBe(1);
     }
 }

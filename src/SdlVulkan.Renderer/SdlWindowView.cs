@@ -16,7 +16,8 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
 
     /// <summary>The settings every widget of this window shares, which the host sets once. When set, the loop owns the
     /// caret blink for this window: it sets <see cref="WindowUiSettings.CaretPhase"/> before each frame and wakes at each
-    /// phase change while a text field has the keyboard (and only then). Null (the default) means no caret work.</summary>
+    /// phase change while a text field has the keyboard (and only then), until <see cref="SdlEventLoop.CaretRestsAfter"/>
+    /// has passed since the last event of the system's: the caret then rests, drawn, and owes no more frames. Null (the default) means no caret work.</summary>
     public WindowUiSettings? Ui { get; set; }
 
     // The caret phase last painted in this window; see CaretBlinkPacing.
