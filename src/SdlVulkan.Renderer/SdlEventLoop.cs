@@ -1052,7 +1052,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
         if (evt.Type < (uint)EventType.User)
         {
             _lastSystemEventTimestamp = Stopwatch.GetTimestamp();
-            // On the clock the caret reads, which a test may fake: it blinks again from here, and rests RestsAfter later.
+            // On the clock the caret reads, which a test may fake: a resting caret blinks again (on the clock's own phase, not anchored here) and rests CaretRestsAfter later.
             _lastCaretInput = TimeProvider.GetTimestamp();
         }
 
