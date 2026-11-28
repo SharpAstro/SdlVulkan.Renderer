@@ -23,6 +23,50 @@ public class CaretBlinkPacingTests
     private static void FocusField(WindowUiSettings ui) => ui.Focus.Focus(new TextInputState());
 
     [Fact]
+    public void ACaretRestsDrawnOnceNoInputCameForItsTimeoutAndOwesNoMoreFrames()
+    {
+        // A field that keeps the keyboard in an idle window asked for two full frames a second for good; after RestsAfter it rests.
+        var (ui, clock) = FocusedAtBoundary();
+        var input = clock.GetTimestamp();
+        var painted = CaretBlinkPacing.Step(ui, clock, input);
+
+        clock.Advance(CaretBlinkPacing.RestsAfter - TimeSpan.FromMilliseconds(1));
+        CaretBlinkPacing.Resting(clock, input).ShouldBeFalse();
+        // The wait before the next change never runs past the moment it comes to rest.
+        CaretBlinkPacing.MillisecondsToNextChange(clock, input).ShouldBeLessThanOrEqualTo(1);
+
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        CaretBlinkPacing.Resting(clock, input).ShouldBeTrue();
+        // At most one frame draws it at rest, and it rests drawn.
+        if (CaretBlinkPacing.FrameOwed(ui, painted, clock, input))
+        {
+            painted = CaretBlinkPacing.Step(ui, clock, input);
+        }
+        painted.ShouldBe(CaretBlinkPacing.RestingPhase);
+        CaretBlink.IsVisible(ui.CaretPhase).ShouldBeTrue();
+        for (var i = 0; i < 20; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+            CaretBlinkPacing.FrameOwed(ui, painted, clock, input).ShouldBeFalse();
+        }
+
+        // Input wakes it: it blinks again from there.
+        var typed = clock.GetTimestamp();
+        CaretBlinkPacing.Resting(clock, typed).ShouldBeFalse();
+        CaretBlinkPacing.FrameOwed(ui, painted, clock, typed).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void WithNoInputKnownACaretNeverRests()
+    {
+        var (ui, clock) = FocusedAtBoundary();
+        var painted = CaretBlinkPacing.Step(ui, clock);
+        clock.Advance(CaretBlinkPacing.RestsAfter + TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+        CaretBlinkPacing.Resting(clock, 0).ShouldBeFalse();
+        CaretBlinkPacing.FrameOwed(ui, painted, clock).ShouldBeTrue();
+    }
+
+    [Fact]
     public void FocusedFieldOwesAFrameAtEachBoundaryAndNotBetween()
     {
         var (ui, clock) = FocusedAtBoundary();
