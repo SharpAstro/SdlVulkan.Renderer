@@ -7,6 +7,14 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.125
+
+**The inspector's config reload is really off.** 7.124 set `hostBuilder:reloadConfigOnChange` through the
+`ConfigurationManager` indexer, which writes into the manager's default in-memory source; the builder's next configuration
+change rebuilds that source empty, so the key fell back to true and every `appsettings*.json` kept a file watch (in the
+install directory since 7.124, so quiet, but still there). The key now has an `AddInMemoryCollection` source of its own,
+which survives the rebuild: no watches.
+
 ## 7.124
 
 **The inspector no longer watches the directory it was started in.** `Host.CreateApplicationBuilder(args)` made the current
