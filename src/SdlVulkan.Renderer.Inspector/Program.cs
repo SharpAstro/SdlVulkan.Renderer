@@ -28,7 +28,9 @@ if (Array.Exists(args, a => a == "selftest"))
 // Nothing here reads appsettings.json or user secrets (options come from arguments and environment variables), so
 // root the host at its own install directory and do not watch for config changes at all.
 var hostConfiguration = new ConfigurationManager();
-hostConfiguration["hostBuilder:reloadConfigOnChange"] = "false";
+// A source of its own: a value set through the indexer lands in the manager's default source, which the builder's
+// next configuration change rebuilds empty, so reload stayed on and the appsettings*.json watchers came back.
+hostConfiguration.AddInMemoryCollection(new Dictionary<string, string?> { ["hostBuilder:reloadConfigOnChange"] = "false" });
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
     Args = args,
