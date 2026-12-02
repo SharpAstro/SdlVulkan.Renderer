@@ -7,6 +7,15 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.124
+
+**The inspector no longer watches the directory it was started in.** `Host.CreateApplicationBuilder(args)` made the current
+directory the content root and watched it recursively to reload `appsettings.json`; an MCP client starts the inspector in
+its own working directory, often a whole source tree, so every file a build or git renamed under it woke the idle server,
+which spent ~40% of a core for two days started from a `source` folder. The inspector reads no `appsettings.json` (its
+options are arguments and environment variables), so its content root is now `AppContext.BaseDirectory` and
+`hostBuilder:reloadConfigOnChange` is false.
+
 ## 7.123
 
 **The caret rests (#220).** A focused field's caret stops blinking and rests, drawn, once `SdlEventLoop.CaretRestsAfter`
