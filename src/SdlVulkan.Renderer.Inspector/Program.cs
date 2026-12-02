@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,19 @@ if (Array.Exists(args, a => a == "selftest"))
     return await SelfTest.RunAsync(new InspectorDiscoveryClient(group, port), new InspectorSocketClient());
 }
 
-var builder = Host.CreateApplicationBuilder(args);
+// An MCP server starts in whatever directory its client was started in, often a whole source tree. The default host
+// makes that directory its content root and watches it recursively to reload appsettings.json, so every file a build,
+// git or an editor renames under it woke this idle server: one spent ~40% of a core for two days under source\repos.
+// Nothing here reads appsettings.json or user secrets (options come from arguments and environment variables), so
+// root the host at its own install directory and do not watch for config changes at all.
+var hostConfiguration = new ConfigurationManager();
+hostConfiguration["hostBuilder:reloadConfigOnChange"] = "false";
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    Configuration = hostConfiguration,
+    ContentRootPath = AppContext.BaseDirectory,
+});
 
 builder.Logging.AddConsole(options =>
 {
