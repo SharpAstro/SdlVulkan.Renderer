@@ -7,6 +7,28 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.126
+
+**Small text keeps its ink.** Below 4 px/em the MTSDF shaders no longer point-sample the field. Two samples a
+pixel no longer measure a glyph that small: each glyph's ink came to depend on where it landed (0.45 to 1.5 times
+its area at 3 px/em, 0.23 to 2.2 at 2 px/em), and below 1.5 px/em glyphs went missing. At half a pixel an em, half
+of them reach no pixel centre and the samples of the rest land in the cell's padding, so a page of small text
+viewed whole drew nothing where pdfium draws grey. There `sdf.frag` and `sdfinst.frag` now give a pixel the glyph's
+ink averaged over it: the field is read on a grid (2x2 to 6x6) over the part of the pixel's footprint inside the
+glyph's cell, times the share of the pixel that part covers. Between 4 and 3 px/em this is blended with the
+two-sample coverage, and from 4 px/em up nothing changes. In that range a glyph's quad is widened by a pixel
+(`VkSdfFontAtlas.BoxFilterQuadPadPx`, times |cos| + |sin| when turned) on the batch path and in `sdfinst.vert`, so a
+glyph smaller than a pixel still reaches the pixels it overlaps. `VkSdfFontAtlas.BoxFilterFromFieldUnits`,
+`BoxFilterOnlyFromFieldUnits` and `IsBoxFiltered` name the thresholds.
+
+`TinyGlyphInkTests` holds both paths to the area-scaled ink of the glyph at 48 px/em. Between 0.5 and 3 px/em the
+total is now 0.91 to 0.99 of it (before: 0 at 0.5 px/em, 0.32 at 1). Each glyph alone is within 0.88 to 1.05 from
+1 px/em up, and from 4 px/em up the numbers are unchanged.
+
+The cost is in the box-filtered range only. Persistent MTSDF on `tools/SlugProbe`'s page, GTX 1070, 4x MSAA, GPU ms
+a frame: 1 px/em (834,548 glyphs) 3.27 to 7.9; 2 px/em (206,252) 0.84 to 2.73; 3 px/em (90,806) 0.39 to 1.47;
+6 px/em 0.124 either way.
+
 ## 7.125
 
 **The inspector's config reload is really off.** 7.124 set `hostBuilder:reloadConfigOnChange` through the

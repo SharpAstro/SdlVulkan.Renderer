@@ -123,6 +123,32 @@ internal sealed unsafe class VkSdfFontAtlas : IDisposable, ISdfAtlasBackend
     public static bool IsSingleSample(float fontSize) => fontSize >= SingleSampleMinPx;
 
     /// <summary>
+    /// <see cref="FieldUnitsPerPixel"/> from which the small-text shaders blend their two samples into a box
+    /// filter of the glyph's ink: 4 px/em on the base tier. Below it two points a pixel no longer measure a
+    /// glyph: each glyph's ink came to depend on where it landed (0.45 to 1.5 times its area at 3 px/em), and
+    /// below 1.5 px/em glyphs went missing, so small text viewed whole drew nothing. The box filter keeps a
+    /// glyph's ink at any size and wherever it lands. sdf.frag, sdfinst.frag and sdfinst.vert hold the same
+    /// number.
+    /// </summary>
+    public const float BoxFilterFromFieldUnits = 2f;
+
+    /// <summary><see cref="FieldUnitsPerPixel"/> from which a glyph's coverage is the box filter alone:
+    /// 3 px/em on the base tier. The shaders hold the same number.</summary>
+    public const float BoxFilterOnlyFromFieldUnits = 8f / 3f;
+
+    /// <summary>Screen pixels a box-filtered glyph's quad is widened by on every side when the text is upright,
+    /// its texture coordinates running on past the cell, so a glyph smaller than a pixel still reaches every
+    /// pixel it overlaps: such a pixel's centre is up to half a pixel from the cell, and a multisampled pass
+    /// needs every one of its samples, up to half a pixel further, inside the quad too. Turned text is widened
+    /// by this times |cos| + |sin| of its angle, how far a pixel reaches across a turned edge. sdfinst.vert
+    /// holds the same number.</summary>
+    public const float BoxFilterQuadPadPx = 1f;
+
+    /// <summary>Whether text at <paramref name="fieldUnitsPerPixel"/> is (partly) box-filtered, so its quad
+    /// is widened by <see cref="BoxFilterQuadPadPx"/>.</summary>
+    public static bool IsBoxFiltered(float fieldUnitsPerPixel) => fieldUnitsPerPixel > BoxFilterFromFieldUnits;
+
+    /// <summary>
     /// The <c>sdfEdge</c> push constant for a batch at <paramref name="fontSize"/> (screen px/em): ONE
     /// SCREEN PIXEL in distance-field units, which is what both text shaders derive their smoothstep band
     /// and their edge shift from. A texel is 1/(2·spread) field units and fontSize/rasterSize screen

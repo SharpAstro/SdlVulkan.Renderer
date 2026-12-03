@@ -2303,8 +2303,11 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         in SdfFontAtlas.GlyphInfo glyph, float inkX, float inkY, float rotation, float xScale)
     {
         Span<float> withCell = stackalloc float[SdfFloatsPerVertex * 6];
+        var padPx = VkSdfFontAtlas.IsBoxFiltered(atlas.FieldUnitsPerPixel(_glyphBatchFontSize))
+            ? VkSdfFontAtlas.BoxFilterQuadPadPx
+            : 0f;
         WriteSdfQuad(atlas, in glyph, atlas.GetGlyphScale(_glyphBatchFontSize), inkX, inkY, rotation, xScale,
-            withCell, out var page);
+            padPx, withCell, out var page);
 
         // Accumulate into this glyph's page bucket; EndGlyphBatch writes each page to the vertex
         // ring and issues one bind+draw per page. (No immediate WriteVertices — draws are grouped
@@ -2320,7 +2323,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     // atlas page they sample. The batch path and LayoutSdfGlyph both come through here, so a glyph laid out
     // for a persistent buffer lands exactly where the batch would have drawn it.
     private static void WriteSdfQuad(VkSdfFontAtlas atlas, in SdfFontAtlas.GlyphInfo glyph, float glyphScale,
-        float inkX, float inkY, float rotation, float xScale, Span<float> withCell, out int page)
+        float inkX, float inkY, float rotation, float xScale, float padPx, Span<float> withCell, out int page)
     {
         // The atlas may span several page textures; recover this glyph's page + page-local V
         // (U is already page-local). Each page is drawn separately in EndGlyphBatch.
@@ -2374,6 +2377,34 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
             verts[12] = tlx; verts[13] = tly; verts[14] = glyph.U0; verts[15] = lv0;
             verts[16] = brx; verts[17] = bry; verts[18] = glyph.U1; verts[19] = lv1;
             verts[20] = blx; verts[21] = bly; verts[22] = glyph.U0; verts[23] = lv1;
+        }
+
+        // A glyph the shader box-filters is widened on every side by padPx screen pixels times |cos| + |sin|
+        // of its angle, its texture coordinates running on past the cell, as sdfinst.vert widens an instance
+        // (see VkSdfFontAtlas.BoxFilterQuadPadPx). Each vertex moves out along the writing direction and down
+        // by its corner's sign: -1 at the left or top edge, +1 at the right or bottom.
+        if (padPx > 0f && w > 0f && h > 0f)
+        {
+            float cosA = 1f, sinA = 0f;
+            if (MathF.Abs(rotation) >= 0.01f)
+            {
+                cosA = MathF.Cos(rotation);
+                sinA = MathF.Sin(rotation);
+            }
+            ReadOnlySpan<float> cornerX = [-1f, 1f, 1f, -1f, 1f, -1f];
+            ReadOnlySpan<float> cornerY = [-1f, -1f, 1f, -1f, 1f, 1f];
+            padPx *= MathF.Abs(cosA) + MathF.Abs(sinA);
+            var du = (glyph.U1 - glyph.U0) * padPx / w;
+            var dv = (lv1 - lv0) * padPx / h;
+            for (var v = 0; v < 6; v++)
+            {
+                var sx = cornerX[v];
+                var sy = cornerY[v];
+                verts[v * 4] += padPx * (sx * cosA - sy * sinA);
+                verts[v * 4 + 1] += padPx * (sx * sinA + sy * cosA);
+                verts[v * 4 + 2] += sx * du;
+                verts[v * 4 + 3] += sy * dv;
+            }
         }
 
         // Widen each vertex with the glyph's cell in its page (u0, v0, u1, v1), the same on all six:
