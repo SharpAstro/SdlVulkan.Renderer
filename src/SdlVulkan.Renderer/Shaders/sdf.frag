@@ -62,12 +62,51 @@
 // is, samples that left the cell picked up an earlier test's glyphs, and only in the order a CI
 // run happened to take. Inside the cell the field is exact to its edge, where the spread padding
 // has already fallen to "outside", so a clamped sample reads what an unclamped one should have.
+//
+// TEXT TOO SMALL TO POINT-SAMPLE IS BOX-FILTERED. Below about 4 px/em two points a pixel no longer
+// measure a glyph. Each glyph's ink came to depend on where it landed (at 3 px/em from 0.45 to 1.5 times
+// its area, at 2 px/em from 0.23 to 2.2), and below 1.5 px/em the glyphs went missing: at half a pixel a
+// em half of them reach no pixel centre at all and the samples of the rest land mostly in the cell's
+// padding, so a page of small text viewed whole drew nothing where pdfium draws grey (0.5 px/em: no
+// ink; 1 px/em: a third of it). There a pixel's coverage is the glyph's ink averaged over the pixel
+// instead (boxCoverage), read on a grid over the part of the pixel inside the cell, so it keeps the
+// glyph's shape where a pixel is smaller than the cell and its total ink where the cell is smaller than
+// a pixel. Between 4 and 3 px/em the two are blended, so nothing jumps while a zoom crosses them; from
+// 4 px/em up nothing changes. Wherever it blends, the quad is widened
+// (VkSdfFontAtlas.BoxFilterQuadPadPx), so a glyph smaller than a pixel still reaches the pixels it
+// overlaps. The thresholds are in field units a pixel (px below; a field unit is 2 * SdfSpread = 8
+// texels and the base tier holds 64 texels an em, so px = 8 / (px/em)) and are
+// VkSdfFontAtlas.BoxFilterFromFieldUnits and BoxFilterOnlyFromFieldUnits.
 layout(location = 0) in vec2 vTexCoord;
 layout(location = 1) flat in vec4 vCell;
 layout(push_constant) uniform PC { mat4 proj; vec4 color; float sdfEdge; } pc;
 layout(set = 0, binding = 0) uniform sampler2D uTexture;
 layout(location = 0) out vec4 FragColor;
 float median(vec3 v) { return max(min(v.r, v.g), min(max(v.r, v.g), v.b)); }
+// The glyph's ink averaged over this pixel. The pixel's footprint in texture space is taken as a box
+// (the pixel itself for upright text, its bounding box when the text is turned) and cut to the cell;
+// the field is read on a grid over what is left, about one read every 4 texels and from 2x2 to 6x6 reads,
+// a read r texels inside the edge (r = (d - 0.5) * 8) covering its step's square by about 1/2 + r / step.
+// That step is held under 7 texels in the slope because the field saturates 4 texels out, and a read
+// deep inside must still count as whole. lo and hi are the cell pulled in by half a texel, as for every
+// other read.
+float boxCoverage(vec2 uv, vec2 dx, vec2 dy, vec4 cell, vec2 lo, vec2 hi) {
+    vec2 halfFootprint = 0.5 * (abs(dx) + abs(dy));
+    vec2 a = max(uv - halfFootprint, cell.xy);
+    vec2 size = min(uv + halfFootprint, cell.zw) - a;
+    if (size.x <= 0.0 || size.y <= 0.0) return 0.0;
+    float share = (size.x * size.y) / (4.0 * halfFootprint.x * halfFootprint.y);
+    vec2 sizeTexels = size * vec2(textureSize(uTexture, 0));
+    ivec2 n = ivec2(clamp(ceil(sizeTexels / 4.0), vec2(2.0), vec2(6.0)));
+    vec2 stepUv = size / vec2(n);
+    vec2 stepTexels = sizeTexels / vec2(n);
+    float slope = 8.0 / clamp(sqrt(stepTexels.x * stepTexels.y), 1.0, 7.0);
+    float ink = 0.0;
+    for (int j = 0; j < n.y; j++)
+        for (int i = 0; i < n.x; i++)
+            ink += clamp(0.5 + (median(texture(uTexture, clamp(a + (vec2(i, j) + 0.5) * stepUv, lo, hi)).rgb) - 0.5) * slope, 0.0, 1.0);
+    return share * ink / float(n.x * n.y);
+}
 void main() {
     vec2 dx = dFdx(vTexCoord);
     vec2 dy = dFdy(vTexCoord);
@@ -76,15 +115,26 @@ void main() {
     // on one side, and a thin stroke's ink comes to depend on its sub-pixel phase again (at 7 px/em
     // a hyphen swung 0.83:1 before this cap). The cap binds only below about 8 px/em.
     float px = pc.sdfEdge > 0.0 ? pc.sdfEdge : fwidth(median(texture(uTexture, vTexCoord).rgb)) + 1e-4;
-    float t = max(0.5 - 0.025 * px, 0.05);
-    float ws = min(0.3536 * px, t - 0.01);
     // The cell, pulled in by half a texel so a bilinear tap at its edge reads only its own texels.
     vec2 halfTexel = 0.5 / vec2(textureSize(uTexture, 0));
     vec2 lo = vCell.xy + halfTexel;
     vec2 hi = vCell.zw - halfTexel;
-    float alpha = 0.5 * (
-        smoothstep(t - ws, t + ws, median(texture(uTexture, clamp(vTexCoord - 0.25 * (dx + dy), lo, hi)).rgb)) +
-        smoothstep(t - ws, t + ws, median(texture(uTexture, clamp(vTexCoord + 0.25 * (dx + dy), lo, hi)).rgb)));
+    // How much of the coverage is the box filter: none from 4 px/em up, all from 3 px/em down.
+    float box = smoothstep(2.0, 2.6667, px);
+    float alpha = 0.0;
+    if (box < 1.0) {
+        float t = max(0.5 - 0.025 * px, 0.05);
+        float ws = min(0.3536 * px, t - 0.01);
+        alpha = 0.5 * (
+            smoothstep(t - ws, t + ws, median(texture(uTexture, clamp(vTexCoord - 0.25 * (dx + dy), lo, hi)).rgb)) +
+            smoothstep(t - ws, t + ws, median(texture(uTexture, clamp(vTexCoord + 0.25 * (dx + dy), lo, hi)).rgb)));
+    }
+    if (box > 0.0) {
+        // The widened quad's pixels beyond the cell were never drawn by the two samples, and still
+        // are not: clamped onto the cell's edge they would each read a little ink.
+        vec2 inside = step(vCell.xy, vTexCoord) * step(vTexCoord, vCell.zw);
+        alpha = mix(alpha * inside.x * inside.y, boxCoverage(vTexCoord, dx, dy, vCell, lo, hi), box);
+    }
     if (alpha < 0.005) discard;
     FragColor = vec4(pc.color.rgb, pc.color.a * alpha);
 }
