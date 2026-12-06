@@ -7,6 +7,14 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.127
+
+**The loop runs the motion clock.** `SdlEventLoop` sets each window's `WindowUiSettings.MotionMilliseconds` once per
+committed frame from its `TimeProvider`, beside the caret phase, and owes another frame after one whose UI reported
+`IsMoving`, paced at the window's frame interval; a window at rest owes none. Every app with `SdlWindowView.Ui` set now
+gets animated Switch and BusyButton with no wiring of its own. A host that sets `MotionMilliseconds` itself (tianwen's
+`VkGuiRenderer`) can drop that copy. The DIR.Lib pin moved to 11.130.*, the first line with `MotionClock`.
+
 ## 7.126
 
 **Small text keeps its ink.** Below 4 px/em the MTSDF shaders no longer point-sample the field. Two samples a
