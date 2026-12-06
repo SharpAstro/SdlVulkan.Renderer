@@ -37,4 +37,30 @@ public class MotionPacingTests
 
     [Fact]
     public void No_frame_is_owed_without_a_ui() => MotionPacing.FrameOwed(null).ShouldBeFalse();
+
+    [Fact]
+    public void Drawn_and_moving_owes_a_frame()
+    {
+        var ui = new WindowUiSettings();
+        ui.NoteMoving();
+        MotionPacing.NeedsRedrawAfter(true, false, ui).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Drawn_at_rest_owes_none() => MotionPacing.NeedsRedrawAfter(true, false, new WindowUiSettings()).ShouldBeFalse();
+
+    [Fact]
+    public void Dropped_frame_keeps_the_redraw_it_armed()
+        => MotionPacing.NeedsRedrawAfter(false, true, new WindowUiSettings()).ShouldBeTrue();
+
+    [Fact]
+    public void Not_drawn_and_not_armed_owes_none_even_while_moving()
+    {
+        var ui = new WindowUiSettings();
+        ui.NoteMoving();
+        MotionPacing.NeedsRedrawAfter(false, false, ui).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Null_ui_owes_none() => MotionPacing.NeedsRedrawAfter(true, false, null).ShouldBeFalse();
 }

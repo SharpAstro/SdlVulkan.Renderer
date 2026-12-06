@@ -530,7 +530,12 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 // The motion clock, once per committed frame; an app's OnBeforeFrame may still override it.
                 if (v.Ui is { } motionUi) MotionPacing.Step(motionUi, TimeProvider);
                 v.OnBeforeFrame?.Invoke();
-                if (RenderView(v))
+                var drawn = RenderView(v);
+                // Owed only after a frame that painted motion (IsMoving is raised while painting and read here); a
+                // failed frame keeps the redraw RenderView armed, and a paused or trimmed window owes none, so it cannot
+                // spin. NextFrameDueTimestamp paces it at the display interval.
+                v.NeedsRedraw = MotionPacing.NeedsRedrawAfter(drawn, v.NeedsRedraw, v.Ui);
+                if (drawn)
                 {
                     renderedAny = true;
                     // Painted only once the frame was drawn: a failed or dropped frame leaves the phase owed, so the caret frame is retried.
@@ -548,10 +553,6 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     // the next BeginFrame, so one more frame paints what this one could not; without
                     // this the hole stays until something else happens to ask for a redraw.
                     if (v.Renderer.Context.VertexRingOverflowed) v.NeedsRedraw = true;
-                    // Owed only after a frame that painted motion (IsMoving is raised while painting and read here): a
-                    // failed frame never reaches this line and keeps NeedsRedraw armed itself, and a window at rest owes
-                    // nothing. NextFrameDueTimestamp paces it at the display interval.
-                    if (MotionPacing.FrameOwed(v.Ui)) v.NeedsRedraw = true;
                 }
             }
 
