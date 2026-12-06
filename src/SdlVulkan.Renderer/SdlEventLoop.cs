@@ -527,6 +527,8 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 v.NeedsRedraw = false;
                 // Committed to a frame: let the app configure it before the pass opens.
                 var caretPhase = v.Ui is { } ui ? CaretBlinkPacing.Step(ui, TimeProvider, _lastCaretInput, CaretRestsAfter) : CaretBlinkPacing.NeverPainted;
+                // The motion clock, once per committed frame; an app's OnBeforeFrame may still override it.
+                if (v.Ui is { } motionUi) MotionPacing.Step(motionUi, TimeProvider);
                 v.OnBeforeFrame?.Invoke();
                 if (RenderView(v))
                 {
@@ -546,6 +548,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     // the next BeginFrame, so one more frame paints what this one could not; without
                     // this the hole stays until something else happens to ask for a redraw.
                     if (v.Renderer.Context.VertexRingOverflowed) v.NeedsRedraw = true;
+                    // Owed only after a frame that painted motion (IsMoving is raised while painting and read here): a
+                    // failed frame never reaches this line and keeps NeedsRedraw armed itself, and a window at rest owes
+                    // nothing. NextFrameDueTimestamp paces it at the display interval.
+                    if (MotionPacing.FrameOwed(v.Ui)) v.NeedsRedraw = true;
                 }
             }
 
