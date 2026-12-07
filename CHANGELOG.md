@@ -7,6 +7,11 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.128
+
+**SharpAstro.AppShell 1.8.** The AppShell pin moved from 1.5.* to 1.8.*, the line with `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore` (AppShell #12). Nothing here uses them; the move keeps one
+AppShell line across this renderer and a host that does (the Drawboard PDF Viewer pins 1.8.* for its assistant key), so the two pins agree again. `IActivatableWindow` is unchanged.
+
 ## 7.127
 
 **The loop runs the motion clock.** `SdlEventLoop` sets each window's `WindowUiSettings.MotionMilliseconds` once per

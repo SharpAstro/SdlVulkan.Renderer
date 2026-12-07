@@ -9,7 +9,7 @@
     <PackageVersion Include="DIR.Lib" Version="11.130.*" />
     <PackageVersion Include="DIR.Lib.Debug" Version="11.130.*" />
 
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.5.*" />
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.8.*" />
 
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.10" />
 
