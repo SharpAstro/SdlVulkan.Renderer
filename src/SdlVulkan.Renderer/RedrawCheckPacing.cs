@@ -35,8 +35,9 @@ internal static class RedrawCheckPacing
     internal static readonly TimeSpan MaxSpacing = TimeSpan.FromMilliseconds(15);
 
     /// <summary>
-    /// Whether the paced check is due at <paramref name="now"/>, given the timestamp <see cref="NextDue"/> returned at the
-    /// last ask (0 before the first, so the first is always due).
+    /// Whether the paced check is due at <paramref name="now"/>, given the timestamp
+    /// <see cref="NextDue(long, long, long, long, long)"/> returned at the last ask (0 before the first, so the first is
+    /// always due).
     /// </summary>
     internal static bool Due(long now, long nextCheckDue) => now >= nextCheckDue;
 
