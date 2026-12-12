@@ -1,0 +1,71 @@
+name: SDF flood repeat
+
+# Issue #230: SdfAtlasValidationTests' eviction flood (phase 2) once failed to evict every page on
+# ubuntu-latest. This workflow measures it: it runs the WHOLE test project (the failure needs the
+# suite's parallel load) N times, each run on its own runner, on ubuntu-latest and ubuntu-24.04-arm,
+# and writes each run's 'sdf-flood phase2:' line and the test outcome to the job summary.
+# It is dispatched once, on demand, at the end of the flight. Never a push or pull_request trigger.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Number of runs per runner
+        type: number
+        default: 10
+
+env:
+  BUILD_CONF: Release
+  DOTNET_NOLOGO: 1
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      indices: ${{ steps.idx.outputs.indices }}
+    steps:
+    - id: idx
+      env:
+        RUNS: ${{ inputs.runs }}
+      run: echo "indices=$(seq 1 "$RUNS" | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  repeat:
+    needs: plan
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        index: ${{ fromJson(needs.plan.outputs.indices) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: SharpAstro/cache-apt-pkgs-action@v1
+      with:
+        packages: mesa-vulkan-drivers libvulkan1 vulkan-tools vulkan-validationlayers
+        version: 1.1
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    - name: Install Android workload
+      run: dotnet workload install android
+    - name: Restore dependencies
+      run: dotnet restore -p:Configuration=$BUILD_CONF
+    - name: Build test project
+      run: dotnet build src/SdlVulkan.Renderer.Tests -c $BUILD_CONF --no-restore -p:ContinuousIntegrationBuild=true
+    - name: Test (whole project)
+      run: |
+        set +e
+        dotnet test src/SdlVulkan.Renderer.Tests -c $BUILD_CONF --no-build --logger "console;verbosity=detailed" 2>&1 | tee test.log
+        code=${PIPESTATUS[0]}
+        {
+          echo "### ${{ matrix.runner }} run ${{ matrix.index }}"
+          echo
+          echo "- test exit code: $code"
+          grep -E "Passed .*SdfAtlasValidationTests|Failed .*SdfAtlasValidationTests|Skipped .*SdfAtlasValidationTests" test.log | sed 's/^/- /' || true
+          echo '```'
+          grep "sdf-flood phase2:" test.log || echo "no 'sdf-flood phase2:' line (test failed or skipped)"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit $code
