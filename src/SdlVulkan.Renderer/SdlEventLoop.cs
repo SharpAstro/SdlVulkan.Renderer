@@ -268,6 +268,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     public bool RedrawPendingForPointerMoveAlone => Primary.RedrawPendingForPointerMoveAlone;
     /// <inheritdoc cref="SdlWindowView.RedrawPendingForCheckAndPointerMovesAlone"/>
     public bool RedrawPendingForCheckAndPointerMovesAlone => Primary.RedrawPendingForCheckAndPointerMovesAlone;
+    /// <inheritdoc cref="SdlWindowView.RedrawPendingForCaret"/>
+    public bool RedrawPendingForCaret => Primary.RedrawPendingForCaret;
+    /// <inheritdoc cref="SdlWindowView.RedrawPendingForCheckPointerMovesAndCaretAlone"/>
+    public bool RedrawPendingForCheckPointerMovesAndCaretAlone => Primary.RedrawPendingForCheckPointerMovesAndCaretAlone;
     /// <inheritdoc cref="SdlWindowView.IdleCheckInterval"/>
     public TimeSpan IdleCheckInterval
     {
@@ -447,7 +451,11 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 {
                     (var caretOwed, waitMs) = CaretBlinkPacing.Decide(caretUi, v.PaintedCaretPhase, TimeProvider, _lastCaretInput, CaretRestsAfter, waitMs);
                     if (caretOwed)
-                        v.ArmForCheck();
+                    {
+                        // A cause of its own, not ArmForCheck: a host that narrows its frames must be able to tell a caret
+                        // frame from one its own check asked for (issue 228).
+                        v.ArmForCaret();
+                    }
                 }
                 if (v.IsGpuWedged || !v.NeedsRedraw || nowTick < v.NextRenderAttemptTick || v.Window.IsMinimizedOrHidden) continue;
                 PaceForCost(v);

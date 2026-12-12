@@ -340,8 +340,11 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     private bool _needsRedraw = true;
     private bool _pendingForPointerMoveAlone;
     // Whether the frame owed has a cause the loop raised itself (an expose, a resize, input, a request): everything
-    // but ArmForCheck and ArmForPointerMove. A new window's first frame is one.
+    // but ArmForCheck, ArmForPointerMove and ArmForCaret. A new window's first frame is one.
     private bool _pendingForTheLoopsOwnCause = true;
+    // Whether the frame owed includes the focused field's caret changing phase (ArmForCaret). Setting NeedsRedraw true
+    // leaves it (a frame owed for a cause of the loop's own is drawn whole anyway); setting it false clears it.
+    private bool _pendingForCaret;
     internal bool NeedsRedraw
     {
         get => _needsRedraw;
@@ -350,7 +353,20 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
             _needsRedraw = value;
             _pendingForPointerMoveAlone = false;
             _pendingForTheLoopsOwnCause = value;
+            if (!value)
+            {
+                _pendingForCaret = false;
+            }
         }
+    }
+
+    /// <summary>Arms a frame for the caret blink: the focused field's caret changed phase, or came to rest. It is a cause
+    /// of its own, so a host that narrows its frames can tell it from one its check asked for (issue 228).</summary>
+    internal void ArmForCaret()
+    {
+        _needsRedraw = true;
+        _pendingForCaret = true;
+        _pendingForPointerMoveAlone = false;
     }
 
     /// <summary>Arms a frame for a pointer move a handler took. Its only effect beyond <see cref="NeedsRedraw"/> is that a
@@ -487,7 +503,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// Whether the frame owed (<see cref="RedrawPending"/>) is owed to nothing but pointer moves a handler took since
     /// the last frame. An app whose move handler says exactly what the move changed (a hover's crosshair, a readout) may
     /// then repaint that alone; a frame owed to anything else as well, a key, a press, an expose, a resize, an earlier
-    /// request, is not one it can narrow, and this is false for it.
+    /// request, the caret's blink, is not one it can narrow, and this is false for it.
     /// </summary>
     public bool RedrawPendingForPointerMoveAlone => _needsRedraw && _pendingForPointerMoveAlone;
 
@@ -498,6 +514,24 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// may narrow it accordingly. Without this a frame the check armed and pacing held past the next check read as owed
     /// to "a cause of the loop's" by nothing but the check's own yes, and an app that narrows had to draw it in full: a
     /// clock's tick under a moving pointer, where a frame is rarely due the moment it is asked for.
+    /// A frame the caret blink is behind is not one: a host that narrows its frames and does not know the caret would
+    /// leave the caret's pixels in the phase before, so it must draw such a frame whole. A host that does know the caret
+    /// reads <see cref="RedrawPendingForCaret"/> and <see cref="RedrawPendingForCheckPointerMovesAndCaretAlone"/> and
+    /// adds the caret's rectangle.
     /// </summary>
-    public bool RedrawPendingForCheckAndPointerMovesAlone => _needsRedraw && !_pendingForTheLoopsOwnCause;
+    public bool RedrawPendingForCheckAndPointerMovesAlone => _needsRedraw && !_pendingForTheLoopsOwnCause && !_pendingForCaret;
+
+    /// <summary>
+    /// Whether the frame owed (<see cref="RedrawPending"/>) includes the focused field's caret changing phase: a blink,
+    /// or coming to rest. A host that knows the caret's rectangle adds it to the damage of such a frame.
+    /// </summary>
+    public bool RedrawPendingForCaret => _needsRedraw && _pendingForCaret;
+
+    /// <summary>
+    /// Whether the frame owed (<see cref="RedrawPending"/>) is owed to nothing but the app's own
+    /// <see cref="CheckNeedsRedraw"/> answers, pointer moves a handler took and the caret's phase changing: no expose,
+    /// resize, key, press or request is behind it. For a host that knows the caret; one that does not reads
+    /// <see cref="RedrawPendingForCheckAndPointerMovesAlone"/>, which is false for a caret frame.
+    /// </summary>
+    public bool RedrawPendingForCheckPointerMovesAndCaretAlone => _needsRedraw && !_pendingForTheLoopsOwnCause;
 }
