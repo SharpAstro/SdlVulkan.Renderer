@@ -135,4 +135,87 @@ public class RedrawPendingTests
         view.RedrawPendingForPointerMoveAlone.ShouldBeFalse();
         view.RedrawPending.ShouldBeFalse();
     }
+
+    private static SdlWindowView CaretFrame()
+    {
+        var view = NewView();
+        view.NeedsRedraw = false;
+        view.ArmForCaret();
+        return view;
+    }
+
+    private static void ShouldBeACaretFrame(SdlWindowView view)
+    {
+        view.RedrawPendingForCaret.ShouldBeTrue();
+        view.RedrawPendingForCheckPointerMovesAndCaretAlone.ShouldBeTrue();
+        view.RedrawPendingForCheckAndPointerMovesAlone.ShouldBeFalse();
+        view.RedrawPendingForPointerMoveAlone.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ACaretFrameIsACauseOfItsOwn() => ShouldBeACaretFrame(CaretFrame());
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACheckOrAMoveBesideACaretFrameChangesNothing(bool caretFirst)
+    {
+        var view = NewView();
+        view.NeedsRedraw = false;
+
+        if (caretFirst)
+        {
+            view.ArmForCaret();
+            view.ArmForCheck();
+            view.ArmForPointerMove();
+        }
+        else
+        {
+            view.ArmForPointerMove();
+            view.ArmForCheck();
+            view.ArmForCaret();
+        }
+
+        ShouldBeACaretFrame(view);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARequestBesideACaretFrameMakesItMoreThanTheChecksAndTheCaret(bool caretFirst)
+    {
+        var view = NewView();
+        view.NeedsRedraw = false;
+
+        if (caretFirst)
+        {
+            view.ArmForCaret();
+            view.RequestRedraw();
+        }
+        else
+        {
+            view.RequestRedraw();
+            view.ArmForCaret();
+        }
+
+        view.RedrawPendingForCheckPointerMovesAndCaretAlone.ShouldBeFalse();
+        view.RedrawPendingForCheckAndPointerMovesAlone.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ADrawnFrameForgetsTheCaret()
+    {
+        var view = CaretFrame();
+
+        view.NeedsRedraw = false;
+        view.RedrawPendingForCaret.ShouldBeFalse();
+        view.RedrawPending.ShouldBeFalse();
+
+        view.ArmForCheck();
+        view.RedrawPendingForCaret.ShouldBeFalse();
+        view.RedrawPendingForCheckAndPointerMovesAlone.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ANewWindowsFirstFrameIsNotACaretFrame() => NewView().RedrawPendingForCaret.ShouldBeFalse();
 }
