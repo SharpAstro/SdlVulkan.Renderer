@@ -526,6 +526,22 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 // now, in the pass that draws it. Its answer can only arm the frame already committed to; what it is asked
                 // for is its side effects, the host's view of the world brought up to date for this frame. A check that
                 // stops the loop (a shutdown drain) stops it before the frame.
+                // The caret is read once, here, and that phase is the one the frame paints. Decide read the clock at the top of
+                // the pass, and the wait since (frame pacing, the loop's sleep) can cross a phase change or the caret's coming
+                // to rest: a frame armed for something else would then paint a new phase while RedrawPendingForCaret is false,
+                // and a host that narrows its frame would leave the caret's pixels in the phase before. So a phase owed now arms
+                // the caret's frame, and the check is asked again if this pass already asked it, so it sees the flag.
+                var caretPhase = CaretBlinkPacing.NeverPainted;
+                if (v.Ui is { } ui)
+                {
+                    var (phase, owed) = CaretBlinkPacing.AtCommit(ui, v.PaintedCaretPhase, TimeProvider, _lastCaretInput, CaretRestsAfter);
+                    caretPhase = phase;
+                    if (owed && !v.RedrawPendingForCaret)
+                    {
+                        v.ArmForCaret();
+                        v.CheckedThisPass = false;
+                    }
+                }
                 if (!v.CheckedThisPass)
                 {
                     AskRedrawCheck(v, frameStart);
@@ -533,8 +549,8 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 }
                 var processorAtStart = Environment.CpuUsage.TotalTime;
                 v.NeedsRedraw = false;
-                // Committed to a frame: let the app configure it before the pass opens.
-                var caretPhase = v.Ui is { } ui ? CaretBlinkPacing.Step(ui, TimeProvider, _lastCaretInput, CaretRestsAfter) : CaretBlinkPacing.NeverPainted;
+                // Committed to a frame: let the app configure it before the pass opens. Exactly the phase read above.
+                if (v.Ui is { } phaseUi) CaretBlinkPacing.Apply(phaseUi, caretPhase);
                 // The motion clock, once per committed frame; an app's OnBeforeFrame may still override it.
                 if (v.Ui is { } motionUi) MotionPacing.Step(motionUi, TimeProvider);
                 v.OnBeforeFrame?.Invoke();

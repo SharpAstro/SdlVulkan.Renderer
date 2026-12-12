@@ -99,6 +99,21 @@ internal static class CaretBlinkPacing
             : (false, Math.Clamp(Math.Min(waitMs, MillisecondsToNextChange(now, frequency, lastInput, restsAfter)), 1, 16));
     }
 
+    /// <summary>
+    /// The caret at the moment the loop commits to a frame, one clock reading: the phase the frame paints in, and whether that
+    /// phase is owed a frame of its own (a field has the keyboard and it differs from <paramref name="paintedPhase"/>). The
+    /// decision at the top of a pass is older than this: the wait between the two can cross a phase change or the caret's
+    /// coming to rest, so a frame armed for something else would paint a phase nothing said it would.
+    /// </summary>
+    internal static (long Phase, bool Owed) AtCommit(WindowUiSettings? ui, long paintedPhase, TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
+    {
+        var phase = PhaseAt(clock, lastInput, restsAfter);
+        return (phase, HasFocusedField(ui) && phase != paintedPhase);
+    }
+
+    /// <summary>Sets a phase already read (<see cref="AtCommit"/>) on the window's settings: no second clock reading.</summary>
+    internal static void Apply(WindowUiSettings ui, long phase) => ui.CaretPhase = phase;
+
     /// <summary>The per-frame step: sets the window's phase from the clock and returns it, the phase the frame paints in.</summary>
     internal static long Step(WindowUiSettings ui, TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
     {
