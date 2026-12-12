@@ -192,4 +192,63 @@ public class CaretBlinkPacingTests
         CaretBlinkPacing.Decide(ui, painted, clock, input, null, 1000).ShouldBe((false, 1));
         clock.Reads.ShouldBe(1);
     }
+
+    [Fact]
+    public void APhaseChangeAfterDecideIsOwedAtCommitWithTheNewPhase()
+    {
+        var (ui, clock) = FocusedAtBoundary();
+        var painted = CaretBlinkPacing.PhaseAt(clock);
+        CaretBlinkPacing.Decide(ui, painted, clock, 0, null, 100).Owed.ShouldBeFalse();
+        // The wait before the commit crosses a phase change.
+        clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds));
+        var (phase, owed) = CaretBlinkPacing.AtCommit(ui, painted, clock);
+        owed.ShouldBeTrue();
+        phase.ShouldBe(CaretBlinkPacing.PhaseAt(clock));
+        phase.ShouldNotBe(painted);
+    }
+
+    [Fact]
+    public void ComingToRestAfterDecideIsOwedAtCommitWithTheRestingPhase()
+    {
+        var (ui, clock) = FocusedAtBoundary();
+        var input = clock.GetTimestamp();
+        clock.Advance(CaretBlinkPacing.DefaultRestsAfter - TimeSpan.FromMilliseconds(1));
+        var painted = CaretBlinkPacing.PhaseAt(clock, input);
+        painted.ShouldNotBe(CaretBlinkPacing.RestingPhase);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        CaretBlinkPacing.AtCommit(ui, painted, clock, input).ShouldBe((CaretBlinkPacing.RestingPhase, true));
+    }
+
+    [Fact]
+    public void AWindowWithNoFocusedFieldOwesNothingAtCommitButStillGetsThePhase()
+    {
+        var ui = new WindowUiSettings();
+        var clock = new FakeTimeProvider();
+        clock.Advance(TimeSpan.FromMilliseconds(CaretBlink.PhaseMilliseconds * 3));
+        var (phase, owed) = CaretBlinkPacing.AtCommit(ui, CaretBlinkPacing.NeverPainted, clock);
+        owed.ShouldBeFalse();
+        phase.ShouldBe(CaretBlinkPacing.PhaseAt(clock));
+        CaretBlinkPacing.AtCommit(null, CaretBlinkPacing.NeverPainted, clock).Owed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AtCommitReadsTheClockOnceAndApplyGivesTheSettingsThatPhase()
+    {
+        var ui = new WindowUiSettings();
+        FocusField(ui);
+        var clock = new TickingClock(1_000_000, 7);
+        var (phase, _) = CaretBlinkPacing.AtCommit(ui, CaretBlinkPacing.NeverPainted, clock);
+        clock.Reads.ShouldBe(1);
+        CaretBlinkPacing.Apply(ui, phase);
+        clock.Reads.ShouldBe(1);
+        ui.CaretPhase.ShouldBe(phase);
+    }
+
+    [Fact]
+    public void AnUnchangedPhaseIsNotOwedAtCommit()
+    {
+        var (ui, clock) = FocusedAtBoundary();
+        var painted = CaretBlinkPacing.PhaseAt(clock);
+        CaretBlinkPacing.AtCommit(ui, painted, clock).Owed.ShouldBeFalse();
+    }
 }

@@ -7,6 +7,23 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 7.129
+
+**The caret's frame is a cause of its own, and the phase a frame paints is the one its check was told about (#228).** The
+caret blink's frame is no longer armed as a check's. `SdlWindowView` gains `RedrawPendingForCaret` (the owed frame includes the
+focused field's caret changing phase: a blink, or coming to rest) and `RedrawPendingForCheckPointerMovesAndCaretAlone` (owed
+to nothing but the check's answers, pointer moves a handler took and the caret); `SdlEventLoop` forwards both for the primary
+window. `RedrawPendingForCheckAndPointerMovesAlone` and `RedrawPendingForPointerMoveAlone` are now false for a frame the caret
+is behind, the safe answer for a host that does not know the caret. A host that narrows its frames reads the two new
+properties and adds the caret's rectangle only then; tianwen's `GuiFrameScheduler` can drop the caret rectangle it adds to
+every narrowed frame.
+
+The loop also reads the caret once when it commits to a frame (`CaretBlinkPacing.AtCommit`), not twice. The decision at the top
+of a pass is older than the frame: a wait that crossed a phase change, or the caret coming to rest, made a frame armed for
+something else paint a new phase while `RedrawPendingForCaret` was false, so a narrowing host left the caret's pixels in the
+phase before and a caret brought to rest that way stayed hidden. Now a phase owed at commit arms the caret's frame, the
+host's check is asked again before the frame, and exactly that phase is set on the window's settings.
+
 ## 7.128
 
 **SharpAstro.AppShell 1.8.** The AppShell pin moved from 1.5.* to 1.8.*, the line with `ICredentialStore`, `WindowsCredentialStore` and `FileCredentialStore` (AppShell #12). Nothing here uses them; the move keeps one
