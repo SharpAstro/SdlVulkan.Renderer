@@ -198,9 +198,14 @@ public sealed class SdfAtlasValidationTests
         Assert.True(atlas.PageCount >= 16, $"the flood never appended up to the cap ({atlas.PageCount} pages; {atlas.FrameStats})");
         Assert.True(lruRecycles >= 2, $"the flood never recycled an LRU page ({lruRecycles}; {atlas.FrameStats})");
 
-        // Phase 2: keep every resident glyph drawn (so every page stays hot) while new ones keep arriving:
-        // nothing is safe to recycle, so the atlas wipes itself at the next frame start.
-        var recent = new Queue<Rune>();
+        // Phase 2: every rune requested so far stays in the drawn set, and 6 new ones join each frame. The set
+        // only grows, so it must not slide: a sliding window lets the glyphs that have landed fall out of it,
+        // their pages cool and the LRU recycles them, and when background rasterization lags the frame loop
+        // that keeps the atlas from ever filling hot (issue #230). Growing, every page that holds a phase-2
+        // glyph is drawn every frame and is never cold, so the LRU can recycle only pages holding none; once
+        // those are used the next insert finds every page hot and the atlas wipes itself at the next frame
+        // start, however late glyphs land.
+        var recent = new List<Rune>();
         var requested = 0;
         var trace = new List<string>();
         var maxBacklog = 0;
@@ -212,9 +217,8 @@ public sealed class SdfAtlasValidationTests
         {
             for (var k = 0; k < 6; k++)
             {
-                recent.Enqueue(Pool[cursor++ % Pool.Length]);
+                recent.Add(Pool[cursor++ % Pool.Length]);
                 requested++;
-                if (recent.Count > 60) recent.Dequeue();
             }
             drv.Frame(recent.ToArray());
             var stats = atlas.FrameStats;
