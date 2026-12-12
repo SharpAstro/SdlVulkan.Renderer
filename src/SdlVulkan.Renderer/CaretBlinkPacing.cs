@@ -113,12 +113,4 @@ internal static class CaretBlinkPacing
 
     /// <summary>Sets a phase already read (<see cref="AtCommit"/>) on the window's settings: no second clock reading.</summary>
     internal static void Apply(WindowUiSettings ui, long phase) => ui.CaretPhase = phase;
-
-    /// <summary>The per-frame step: sets the window's phase from the clock and returns it, the phase the frame paints in.</summary>
-    internal static long Step(WindowUiSettings ui, TimeProvider clock, long lastInput = 0, TimeSpan? restsAfter = null)
-    {
-        var phase = PhaseAt(clock, lastInput, restsAfter);
-        ui.CaretPhase = phase;
-        return phase;
-    }
 }

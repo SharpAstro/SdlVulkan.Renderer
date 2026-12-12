@@ -369,6 +369,27 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
         _pendingForPointerMoveAlone = false;
     }
 
+    /// <summary>
+    /// The caret at the moment the loop commits to a frame: reads the phase once (<see cref="CaretBlinkPacing.AtCommit"/>) and, when a
+    /// phase is owed that no cause of the frame names, arms the caret's frame and clears <see cref="CheckedThisPass"/> so the host's
+    /// check is asked again and sees <see cref="RedrawPendingForCaret"/>. Returns the phase the frame paints
+    /// (<see cref="CaretBlinkPacing.NeverPainted"/> with no <see cref="Ui"/>). <see cref="Ui"/> is read once.
+    /// </summary>
+    internal long SettleCaretAtCommit(TimeProvider clock, long lastInput, TimeSpan? restsAfter)
+    {
+        if (Ui is not { } ui)
+        {
+            return CaretBlinkPacing.NeverPainted;
+        }
+        var (phase, owed) = CaretBlinkPacing.AtCommit(ui, PaintedCaretPhase, clock, lastInput, restsAfter);
+        if (owed && !RedrawPendingForCaret)
+        {
+            ArmForCaret();
+            CheckedThisPass = false;
+        }
+        return phase;
+    }
+
     /// <summary>Arms a frame for a pointer move a handler took. Its only effect beyond <see cref="NeedsRedraw"/> is that a
     /// frame nothing else is owed for is known as such (<see cref="RedrawPendingForPointerMoveAlone"/>).</summary>
     internal void ArmForPointerMove()
