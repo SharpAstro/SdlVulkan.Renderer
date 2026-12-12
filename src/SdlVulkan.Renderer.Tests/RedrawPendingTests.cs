@@ -218,4 +218,48 @@ public class RedrawPendingTests
 
     [Fact]
     public void ANewWindowsFirstFrameIsNotACaretFrame() => NewView().RedrawPendingForCaret.ShouldBeFalse();
+
+    [Fact]
+    public void AFrameArmedForAnotherCauseGetsTheCaretCauseWhenThePhaseMovedBeforeCommit()
+    {
+        var ui = new DIR.Lib.WindowUiSettings();
+        ui.Focus.Focus(new DIR.Lib.TextInputState());
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var view = NewView();
+        view.Ui = ui;
+        view.PaintedCaretPhase = CaretBlinkPacing.PhaseAt(clock);
+        view.NeedsRedraw = false;
+        view.ArmForCheck();
+        view.CheckedThisPass = true;
+        view.RedrawPendingForCaret.ShouldBeFalse();
+
+        clock.Advance(System.TimeSpan.FromMilliseconds(DIR.Lib.CaretBlink.PhaseMilliseconds));
+        var phase = view.SettleCaretAtCommit(clock, 0, null);
+
+        phase.ShouldBe(CaretBlinkPacing.PhaseAt(clock));
+        view.RedrawPendingForCaret.ShouldBeTrue();
+        view.CheckedThisPass.ShouldBeFalse("the host's check is asked again so it sees the caret");
+    }
+
+    [Fact]
+    public void AnUnchangedPhaseOrNoFieldLeavesTheFrameAndTheCheckAlone()
+    {
+        var ui = new DIR.Lib.WindowUiSettings();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var view = NewView();
+        view.NeedsRedraw = false;
+        view.ArmForCheck();
+        view.CheckedThisPass = true;
+
+        view.SettleCaretAtCommit(clock, 0, null).ShouldBe(CaretBlinkPacing.NeverPainted, "no Ui");
+        view.Ui = ui;
+        view.SettleCaretAtCommit(clock, 0, null);
+        view.RedrawPendingForCaret.ShouldBeFalse("no field has the keyboard");
+
+        ui.Focus.Focus(new DIR.Lib.TextInputState());
+        view.PaintedCaretPhase = CaretBlinkPacing.PhaseAt(clock);
+        view.SettleCaretAtCommit(clock, 0, null);
+        view.RedrawPendingForCaret.ShouldBeFalse();
+        view.CheckedThisPass.ShouldBeTrue();
+    }
 }
