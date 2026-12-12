@@ -147,6 +147,20 @@ public sealed class SdfAtlasValidationTests
         return renderer;
     }
 
+    // The glyph count out of FrameStats ("... (16 resident, 65 glyphs)"), or 0 when the text has no such part.
+    private static int ResidentGlyphs(string stats)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stats, @"(\d+) glyphs\)");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
+    // The "+N glyphs" part of FrameStats: glyphs inserted by the frame's BeginFrame.
+    private static int InsertedGlyphs(string stats)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(stats, @"\+(\d+) glyphs");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+    }
+
     private static Action RunFlood(VulkanContext ctx) => () =>
     {
         using var renderer = NewRenderer(ctx);
@@ -187,16 +201,39 @@ public sealed class SdfAtlasValidationTests
         // Phase 2: keep every resident glyph drawn (so every page stays hot) while new ones keep arriving:
         // nothing is safe to recycle, so the atlas wipes itself at the next frame start.
         var recent = new Queue<Rune>();
+        var requested = 0;
+        var trace = new List<string>();
+        var maxBacklog = 0;
+        var inserted = 0;
+        var phase2Start = drv.Frames;
+        var lastResident = 0;
+        var residentBeforeWipe = 0;
         while (drv.Frames < MaxFrames && atlas.PagesDeferredDestroyed == 0)
         {
             for (var k = 0; k < 6; k++)
             {
                 recent.Enqueue(Pool[cursor++ % Pool.Length]);
+                requested++;
                 if (recent.Count > 60) recent.Dequeue();
             }
             drv.Frame(recent.ToArray());
+            var stats = atlas.FrameStats;
+            // The frame that wipes reports the atlas just emptied, so the count that matters is the frame before.
+            residentBeforeWipe = lastResident;
+            lastResident = ResidentGlyphs(stats);
+            // Every rune phase 2 requests is fresh, so requested minus inserted-so-far is how many are still
+            // waiting for background rasterization (or were refused or skipped).
+            inserted += InsertedGlyphs(stats);
+            var backlog = Math.Max(0, requested - inserted);
+            maxBacklog = Math.Max(maxBacklog, backlog);
+            trace.Add($"frame {drv.Frames} requested {requested} window {recent.Count} backlog {backlog} dirty {atlas.IsDirty} :: {stats}");
         }
-        Assert.True(atlas.PagesDeferredDestroyed > 0, $"the flood never evicted all pages ({atlas.FrameStats})");
+        var phase2Frames = drv.Frames - phase2Start;
+        Assert.True(atlas.PagesDeferredDestroyed > 0,
+            $"the flood never evicted all pages ({atlas.FrameStats}); phase 2 ran {phase2Frames} frames, largest backlog {maxBacklog}, " +
+            $"glyphs resident {lastResident} (frame before: {residentBeforeWipe}). Last 40 frames:\n{string.Join("\n", trace.TakeLast(40))}");
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"sdf-flood phase2: frames to wipe {phase2Frames}, largest backlog {maxBacklog}, glyphs resident the frame before the wipe {residentBeforeWipe}");
         // The counter above is bumped beside the DeferDestroy call, so it survives a mutant that drops the
         // call, and the queue's length survives too (the upload-buffer deferral keeps it non-empty). What does
         // not survive is the pages themselves: the wipe ran on the last frame, so its pages are still waiting
