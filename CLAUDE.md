@@ -52,7 +52,7 @@ workflow's `env:`; nothing ever read them there, and they had grown to 329 of th
 ## Debug twin package
 
 `-p:DebugTwin=true` on `dotnet pack src/SdlVulkan.Renderer/SdlVulkan.Renderer.csproj -c Debug` packs the Debug build as
-`SdlVulkan.Renderer.Debug`, depending on `DIR.Lib.Debug`, so a plane (which never finds the sibling sources) gets the
+`SharpAstro.SdlVulkan.Debug`, depending on `SharpAstro.DIR.Debug`, so a plane (which never finds the sibling sources) gets the
 `#if DEBUG` types (`GpuFaultInjection`, the diagnostics; the inspector itself is in Release behind the `DIR_INSPECTOR` opt-in since 7.96, so the twin is no longer the only way to get it). CI packs it into `artifacts/debug-twin` and proves it with `tools/debug-twin-check`
 (a Debug consumer with no ProjectReference, outside `src/`, not in the solution):
 `dotnet build tools/debug-twin-check/DebugTwinCheck.csproj -c Debug` after packing. The upload excludes `obj/`.

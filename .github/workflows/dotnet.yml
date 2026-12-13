@@ -84,7 +84,7 @@ jobs:
       # so it needs the android workload. ubuntu runners already ship the Android SDK + JDK.
       run: dotnet workload install android
     - name: Restore dependencies
-      # The configuration MUST be given: the renderer picks DIR.Lib or DIR.Lib.Debug by Configuration, a bare
+      # The configuration MUST be given: the renderer picks SharpAstro.DIR or SharpAstro.DIR.Debug by Configuration, a bare
       # restore is a Debug one, and the --no-restore build below then packed SdlVulkan.Renderer depending on
       # DIR.Lib.Debug (7.83, 7.84). The csproj's RequireReleaseRestoreForPack now fails such a pack.
       run: dotnet restore -p:Configuration=$BUILD_CONF
@@ -95,11 +95,11 @@ jobs:
     # finds the sibling sources, so a Debug build there restored the Release package without the inspector.
     # GeneratePackageOnBuild is off so bin/Debug holds no second copy of the nupkg: the upload glob must
     # see the twin exactly once, from artifacts/debug-twin.
-    - name: Pack SdlVulkan.Renderer.Debug twin
+    - name: Pack SharpAstro.SdlVulkan.Debug twin
       run: dotnet pack src/SdlVulkan.Renderer/SdlVulkan.Renderer.csproj -c Debug -p:DebugTwin=true -p:GeneratePackageOnBuild=false -p:Version=${VERSION_PREFIX}${VERSION_REV}${VERSION_SUFFIX}${VERSION_HASH} -p:FileVersion=${VERSION_PREFIX}.${VERSION_REV} -p:ContinuousIntegrationBuild=true -o artifacts/debug-twin
     # Proves a Debug consumer compiles against the twin (it references DebugInspector). The version is the
     # stamped one without the +sha build metadata, which NuGet ignores when matching.
-    - name: Check SdlVulkan.Renderer.Debug twin
+    - name: Check SharpAstro.SdlVulkan.Debug twin
       run: dotnet build tools/debug-twin-check/DebugTwinCheck.csproj -c Debug -p:SdlVulkanRendererDebugVersion=${VERSION_PREFIX}${VERSION_REV}${VERSION_SUFFIX}
     # An iOS app gets SDL3 and MoltenVK only through the package's buildTransitive targets, which NuGet imports only
     # under the package's own id. Nothing else here would notice them missing: the build and the tests pass without
@@ -114,10 +114,10 @@ jobs:
             grep -qxF "$entry" <<< "$listing" || { echo "::error::$(basename "$pkg") has no $entry"; echo "$listing"; exit 1; }
           done
         }
-        check "$(ls src/SdlVulkan.Renderer/bin/$BUILD_CONF/SdlVulkan.Renderer.[0-9]*.nupkg)" \
-          buildTransitive/SdlVulkan.Renderer.targets buildTransitive/fetch-ios-frameworks.sh
-        check "$(ls artifacts/debug-twin/SdlVulkan.Renderer.Debug.[0-9]*.nupkg)" \
-          buildTransitive/SdlVulkan.Renderer.Debug.targets buildTransitive/fetch-ios-frameworks.sh
+        check "$(ls src/SdlVulkan.Renderer/bin/$BUILD_CONF/SharpAstro.SdlVulkan.[0-9]*.nupkg)" \
+          buildTransitive/SharpAstro.SdlVulkan.targets buildTransitive/fetch-ios-frameworks.sh
+        check "$(ls artifacts/debug-twin/SharpAstro.SdlVulkan.Debug.[0-9]*.nupkg)" \
+          buildTransitive/SharpAstro.SdlVulkan.Debug.targets buildTransitive/fetch-ios-frameworks.sh
     - name: Upload NuGet package
       uses: actions/upload-artifact@v7
       with:

@@ -7,6 +7,27 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 8.0
+
+**The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20), on DIR.Lib's own move. Only the
+package ids change: the assemblies, the csproj files and the namespaces (`SdlVulkan.Renderer`, ...) are the same,
+and the code is 7.129's. A consumer moves every reference at once, with DIR.Lib's:
+
+| 7.x | 8.0 |
+| --- | --- |
+| `SdlVulkan.Renderer` | `SharpAstro.SdlVulkan` |
+| `SdlVulkan.Renderer.Debug` | `SharpAstro.SdlVulkan.Debug` |
+| `SdlVulkan.Renderer.Inspector` | `SharpAstro.SdlVulkan.Inspector` (command still `sdlvulkan-inspector`) |
+| `SdlVulkan.Renderer.Inspector.Client` | `SharpAstro.SdlVulkan.Inspector.Client` |
+| `SdlVulkan.Renderer.WebView` | `SharpAstro.SdlVulkan.WebView` |
+| `SdlVulkan.Renderer.WebView.Native` | `SharpAstro.SdlVulkan.WebView.Native` |
+| `DIR.Lib` 11.130, `DIR.Lib.Debug` | `SharpAstro.DIR` 12.0 (DIR.Lib 11.140 under its new id), `SharpAstro.DIR.Debug` |
+
+The buildTransitive targets that hand an iOS head SDL3 and MoltenVK are packed under the package id, so they are
+now `SharpAstro.SdlVulkan.targets` and `SharpAstro.SdlVulkan.Debug.targets`; NuGet imports them for the new ids only.
+It is a major release because a graph holding an old id beside a package that depends on the new one restores the
+same assembly twice (CS0433). The old ids are deprecated on nuget.org.
+
 ## 7.129
 
 **The caret's frame is a cause of its own, and the phase a frame paints is the one its check was told about (#228).** The
