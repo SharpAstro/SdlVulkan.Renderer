@@ -14,7 +14,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <PackageId>SdlVulkan.Renderer.WebView</PackageId>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 7.129 it was published as
+         SdlVulkan.Renderer.WebView, deprecated on nuget.org in favour of this id; the move (and SharpAstro.DIR 12.0 under it) is
+         why 8.0 is a major release. The assembly, the csproj and the namespace keep their names. -->
+    <PackageId>SharpAstro.SdlVulkan.WebView</PackageId>
     <Description>Cross-platform native WebView (WebView2 / WebKitGTK / WKWebView) hosted inside an SdlVulkan.Renderer window.</Description>
     <PackageTags>webview webview2 webkitgtk wkwebview sdl3 embedded-browser cross-platform</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>

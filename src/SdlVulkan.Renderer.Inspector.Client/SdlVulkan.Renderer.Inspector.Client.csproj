@@ -14,7 +14,10 @@
     <InvariantGlobalization>true</InvariantGlobalization>
 
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <PackageId>SdlVulkan.Renderer.Inspector.Client</PackageId>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 7.129 it was published as
+         SdlVulkan.Renderer.Inspector.Client, deprecated on nuget.org in favour of this id; the move (and SharpAstro.DIR 12.0 under it) is
+         why 8.0 is a major release. The assembly, the csproj and the namespace keep their names. -->
+    <PackageId>SharpAstro.SdlVulkan.Inspector.Client</PackageId>
     <Description>Typed async client for the live-UI inspector of apps built on SdlVulkan.Renderer: connect by pid and token, then describe the UI, click, type, resize and take screenshots from a test or a tool.</Description>
     <PackageTags>sdl;vulkan;debugging;inspector;ui;testing</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>

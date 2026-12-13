@@ -373,7 +373,7 @@ pass. Shipped as separate packages so core renderer consumers pull no webview de
 | [`SdlVulkan.Renderer.WebView.Native`](https://www.nuget.org/packages/SdlVulkan.Renderer.WebView.Native) | `WebView2Loader.dll` native assets per Windows RID (x64 / arm64 / x86). Pulled in transitively on Windows — no need to reference it directly. The loader is Microsoft's: an app that ships it ships the package's `THIRD-PARTY-NOTICES.txt` too. |
 
 ```
-dotnet add package SdlVulkan.Renderer.WebView
+dotnet add package SharpAstro.SdlVulkan.WebView
 ```
 
 Backends:
@@ -497,20 +497,20 @@ var tree = await client.DescribeUiAsync();          // a JsonElement
 Also `DescribeLayoutAsync`, `DragAsync`, `MoveAsync`, `TypeTextAsync`, `RestoreAsync`, `ValidationReportAsync`,
 `RenderLivenessAsync` and `SignalsAsync`.
 
-## Debug twin package (`SdlVulkan.Renderer.Debug`)
+## Debug twin package (`SharpAstro.SdlVulkan.Debug`)
 
 The inspector is now in the Release package (see above), so the twin is no longer the only way to get it. What
 only a Debug build has is the other `#if DEBUG` code: `GpuFaultInjection` and the `gpuFault` verb, the slow-frame
-log and the `[rdiag]` diagnostics. `SdlVulkan.Renderer.Debug` is the same
-library packed from a Debug build at the same version; it depends on `DIR.Lib.Debug` rather than `DIR.Lib`.
+log and the `[rdiag]` diagnostics. `SharpAstro.SdlVulkan.Debug` is the same
+library packed from a Debug build at the same version; it depends on `SharpAstro.DIR.Debug` rather than `SharpAstro.DIR`.
 Switch by configuration:
 
 ```xml
 <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <PackageReference Include="SdlVulkan.Renderer.Debug" Version="7.76.*" />
+  <PackageReference Include="SharpAstro.SdlVulkan.Debug" Version="8.0.*" />
 </ItemGroup>
 <ItemGroup Condition="'$(Configuration)' != 'Debug'">
-  <PackageReference Include="SdlVulkan.Renderer" Version="7.76.*" />
+  <PackageReference Include="SharpAstro.SdlVulkan" Version="8.0.*" />
 </ItemGroup>
 ```
 

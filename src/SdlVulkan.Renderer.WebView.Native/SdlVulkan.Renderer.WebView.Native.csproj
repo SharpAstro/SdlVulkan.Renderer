@@ -18,7 +18,10 @@
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <IsAotCompatible>true</IsAotCompatible>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <PackageId>SdlVulkan.Renderer.WebView.Native</PackageId>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 7.129 it was published as
+         SdlVulkan.Renderer.WebView.Native, deprecated on nuget.org in favour of this id; the move (and SharpAstro.DIR 12.0 under it) is
+         why 8.0 is a major release. The assembly, the csproj and the namespace keep their names. -->
+    <PackageId>SharpAstro.SdlVulkan.WebView.Native</PackageId>
     <Description>Native WebView2Loader.dll assets (win-x64 / win-arm64 / win-x86) for SdlVulkan.Renderer.WebView. The loader is Microsoft's, under the WebView2 SDK's license, included as THIRD-PARTY-NOTICES.txt.</Description>
     <PackageTags>webview2 native runtime loader windows win-arm64</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>

@@ -26,7 +26,10 @@
     <PackAsTool>true</PackAsTool>
     <PackageType>McpServer</PackageType>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <PackageId>SdlVulkan.Renderer.Inspector</PackageId>
+    <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 7.129 it was published as
+         SdlVulkan.Renderer.Inspector, deprecated on nuget.org in favour of this id; the move (and SharpAstro.DIR 12.0 under it) is
+         why 8.0 is a major release. The assembly, the csproj and the namespace keep their names. -->
+    <PackageId>SharpAstro.SdlVulkan.Inspector</PackageId>
     <ToolCommandName>sdlvulkan-inspector</ToolCommandName>
     <Description>MCP server that discovers running Debug-build SDL3+Vulkan apps (built on SdlVulkan.Renderer) on this machine and the LAN and lets an AI agent inspect, screenshot, and drive their live UI.</Description>
     <PackageTags>mcp;ai;sdl;vulkan;debugging;inspector;ui</PackageTags>

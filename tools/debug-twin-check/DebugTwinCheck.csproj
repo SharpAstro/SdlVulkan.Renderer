@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SdlVulkan.Renderer.Debug" Version="$(SdlVulkanRendererDebugVersion)" />
+    <PackageReference Include="SharpAstro.SdlVulkan.Debug" Version="$(SdlVulkanRendererDebugVersion)" />
   </ItemGroup>
 
 </Project>
