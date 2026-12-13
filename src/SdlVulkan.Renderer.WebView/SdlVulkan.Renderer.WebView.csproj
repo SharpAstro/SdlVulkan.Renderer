@@ -21,6 +21,8 @@
     <Description>Cross-platform native WebView (WebView2 / WebKitGTK / WKWebView) hosted inside an SdlVulkan.Renderer window.</Description>
     <PackageTags>webview webview2 webkitgtk wkwebview sdl3 embedded-browser cross-platform</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <!-- A README of its own: the repo's is about the renderer as a whole. -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/SharpAstro/SdlVulkan.Renderer.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -32,6 +34,7 @@
 
   <ItemGroup>
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <!-- Core renderer: ProjectReference in-tree (becomes a package dependency on pack). -->

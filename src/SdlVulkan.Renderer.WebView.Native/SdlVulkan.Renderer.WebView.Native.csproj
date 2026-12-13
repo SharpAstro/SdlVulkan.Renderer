@@ -25,6 +25,8 @@
     <Description>Native WebView2Loader.dll assets (win-x64 / win-arm64 / win-x86) for SdlVulkan.Renderer.WebView. The loader is Microsoft's, under the WebView2 SDK's license, included as THIRD-PARTY-NOTICES.txt.</Description>
     <PackageTags>webview2 native runtime loader windows win-arm64</PackageTags>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <!-- A README of its own: the repo's is about the renderer as a whole. -->
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/SharpAstro/SdlVulkan.Renderer.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <!-- A native-assets package has no lib assembly; the _._ placeholder makes it
@@ -39,6 +41,7 @@
     <None Include="_._" Pack="true" PackagePath="lib/net10.0/_._" />
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
 </Project>
