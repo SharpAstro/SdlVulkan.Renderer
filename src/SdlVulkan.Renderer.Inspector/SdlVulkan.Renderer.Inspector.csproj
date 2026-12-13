@@ -54,7 +54,7 @@
          (whose version is a placeholder). PackagePath ends in '/' so the file keeps its name. -->
     <None Include="$(IntermediateOutputPath)server.json" Pack="true" PackagePath="/.mcp/" Visible="false" />
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
   <!--
