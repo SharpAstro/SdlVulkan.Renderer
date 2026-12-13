@@ -1,6 +1,16 @@
-# SdlVulkan.Renderer
+# SharpAstro.SdlVulkan
 
 SDL3 + Vortice.Vulkan rendering library built on [DIR.Lib](https://github.com/SharpAstro/DIR.Lib) primitives.
+
+```bash
+dotnet add package SharpAstro.SdlVulkan
+```
+
+Up to 7.129 the packages were `SdlVulkan.Renderer` and `SdlVulkan.Renderer.*`, now deprecated in favour of the
+`SharpAstro.SdlVulkan` ids; the assemblies and the `SdlVulkan.Renderer` namespaces kept their names. The inspector
+tools have their own pages: [SharpAstro.SdlVulkan.Inspector](https://www.nuget.org/packages/SharpAstro.SdlVulkan.Inspector)
+(an MCP server) and [SharpAstro.SdlVulkan.Inspector.Client](https://www.nuget.org/packages/SharpAstro.SdlVulkan.Inspector.Client)
+(the typed client).
 
 ## Types
 
@@ -459,7 +469,7 @@ one stderr line when `DIR_INSPECTOR=1` is set, and the verbs are trimmed away. B
 `DIR_INSPECTOR_TOKEN=<secret>` (DIR.Lib's contract) and call `DebugInspector.Attach(loop, opts)` unconditionally. With
 the variable unset (or no token) `Attach` returns an inactive inspector: no socket, no registry file, no loop hook.
 Every client request must carry the token. A Debug build stays always-on when `DIR_INSPECTOR` is absent. The
-`gpuFault` verb stays Debug only. The client is `SdlVulkan.Renderer.Inspector`, which also has a `selftest` mode.
+`gpuFault` verb stays Debug only. The client is the `SharpAstro.SdlVulkan.Inspector` MCP server, which also has a `selftest` mode.
 It answers these window verbs:
 
 - `screenshot` un-minimises a minimised window itself, waits for the first presented frame and captures, and the
@@ -474,7 +484,7 @@ It answers these window verbs:
   (maximised, its floating size, or minimised), so a layout can be captured at real window sizes. The size is
   clamped to the work area like `resize`, so the reply's width and height are what was actually captured.
 
-### Typed client (`SdlVulkan.Renderer.Inspector.Client`)
+### Typed client (`SharpAstro.SdlVulkan.Inspector.Client`)
 
 The MCP sidecar is built on a library you can use from a test or a tool. It references neither the framework nor
 DIR.Lib. `InspectorClient.ConnectAsync(pid, token)` finds the app in DIR.Lib's per-user registry (pid 0 is the one
