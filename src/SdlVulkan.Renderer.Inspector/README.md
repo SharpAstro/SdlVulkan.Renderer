@@ -39,7 +39,7 @@ trimmed or NativeAOT app has no inspector unless it was published with `-p:DirIn
 | `list_instances`, `ping` | The running apps with their inspector on (pid, app, title, address); whether one answers. |
 | `describe_ui`, `describe_layout` | The clickable regions with their bounds, roles and labels, and the app's own state; the layout tree. |
 | `screenshot` | A PNG of the window, optionally at a given size, put back as it was afterwards. |
-| `click`, `click_label`, `press_key`, `type_text`, `scroll`, `drag`, `move`, `press_hold` | Drive it. `click_label` clicks a region by its label. |
+| `click`, `click_label`, `press_key`, `type_text`, `scroll`, `drag`, `move`, `press_hold` | Drive it. `click_label` clicks a region by its label. `click`, `click_label`, `drag`, `move` and `press_hold` take an optional `source` (`mouse` by default, `touch`, `pen`) to press as a finger or a pen; an app built before 8.2 ignores it. |
 | `resize`, `minimize`, `maximize`, `restore` | The window. |
 | `frame_stats`, `render_liveness`, `validation_report`, `gpu_fault` | Frame times, whether the render thread still answers, Vulkan validation messages, a GPU fault (Debug only). |
 | `list_signals`, `post_signal` | The app's named signals. |

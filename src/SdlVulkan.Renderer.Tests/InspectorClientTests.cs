@@ -86,6 +86,44 @@ public sealed class InspectorClientTests
     private static string Ok(string resultJson = "\"ok\"") => $"{{\"id\":1,\"result\":{resultJson}}}";
 
     [Fact]
+    public async Task PointerVerbs_WithSource_SendItOnTheWire()
+    {
+        using var server = new FakeServer(_ => Ok());
+        var client = new InspectorClient(server.Instance, "t");
+        var ct = Deadline();
+
+        await client.ClickAsync(1, 2, "None", 1, "pen", ct);
+        await client.DragAsync(1, 2, 3, 4, "None", 5, "touch", ct);
+        await client.MoveAsync(1, 2, 3, 4, 6, "None", "pen", ct);
+
+        server.Requests.Count.ShouldBe(3);
+        foreach (var (req, source) in new[] { (server.Requests[0], "pen"), (server.Requests[1], "touch"), (server.Requests[2], "pen") })
+        {
+            req.GetProperty("params").GetProperty("source").GetString().ShouldBe(source);
+        }
+        server.Requests[1].GetProperty("params").GetProperty("steps").GetInt32().ShouldBe(5);
+        server.Requests[2].GetProperty("params").GetProperty("steps").GetInt32().ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task PointerVerbs_WithoutSource_SendNoSource()
+    {
+        using var server = new FakeServer(_ => Ok());
+        var client = new InspectorClient(server.Instance, "t");
+        var ct = Deadline();
+
+        await client.ClickAsync(1, 2, "None", 1, ct);
+        await client.DragAsync(1, 2, 3, 4, "None", 5, ct);
+        await client.MoveAsync(1, 2, 3, 4, 6, "None", ct);
+
+        server.Requests.Count.ShouldBe(3);
+        foreach (var req in server.Requests)
+        {
+            req.GetProperty("params").TryGetProperty("source", out _).ShouldBeFalse();
+        }
+    }
+
+    [Fact]
     public async Task Click_SendsMethodParamsAndToken()
     {
         using var server = new FakeServer(_ => Ok());

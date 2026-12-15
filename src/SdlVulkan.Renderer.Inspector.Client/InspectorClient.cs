@@ -139,6 +139,23 @@ public sealed class InspectorClient
         => _socket.SendAsync(_target, "move",
             Json.Obj(("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2), ("steps", steps), ("mods", mods)), ct);
 
+    /// <summary>
+    /// A click pressed as <paramref name="source"/>: "mouse", "touch" (or "finger") or "pen". The host reads it as
+    /// <c>SdlWindowView.CurrentPointerSource</c>. Unknown text is refused. An app built on SharpAstro.SdlVulkan before 8.2 ignores it.
+    /// </summary>
+    public Task ClickAsync(float x, float y, string mods, int clicks, string source, CancellationToken ct = default)
+        => _socket.SendAsync(_target, "click", Json.Obj(("x", x), ("y", y), ("mods", mods), ("clicks", clicks), ("source", source)), ct);
+
+    /// <summary>A drag pressed as <paramref name="source"/> (mouse, touch or pen), see the click overload.</summary>
+    public Task DragAsync(float x1, float y1, float x2, float y2, string mods, int steps, string source, CancellationToken ct = default)
+        => _socket.SendAsync(_target, "drag",
+            Json.Obj(("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2), ("mods", mods), ("steps", steps), ("source", source)), ct);
+
+    /// <summary>Hover motion made as <paramref name="source"/> (mouse, touch or pen), see the click overload.</summary>
+    public Task MoveAsync(float x1, float y1, float x2, float y2, int steps, string mods, string source, CancellationToken ct = default)
+        => _socket.SendAsync(_target, "move",
+            Json.Obj(("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2), ("steps", steps), ("mods", mods), ("source", source)), ct);
+
     /// <summary>A key press by DIR.Lib <c>InputKey</c> name.</summary>
     public Task PressKeyAsync(string key, string mods = "None", CancellationToken ct = default)
         => _socket.SendAsync(_target, "key", Json.Obj(("key", key), ("mods", mods)), ct);

@@ -85,24 +85,28 @@ public sealed class InspectorTools
         return ImageContentBlock.FromBytes(png, "image/png");
     }
 
-    [McpServerTool, Description("Synthesize a left mouse click at pixel coordinates (routes through the same input path as a real SDL click). Pass mods to hold a keyboard modifier during the click, e.g. Ctrl for a Ctrl+click, and clicks:2 for a double click.")]
+    [McpServerTool, Description("Synthesize a left mouse click at pixel coordinates (routes through the same input path as a real SDL click). Pass mods to hold a keyboard modifier during the click, e.g. Ctrl for a Ctrl+click, and clicks:2 for a double click. Pass source touch or pen to press as that pointer instead of the mouse.")]
     public static async Task<string> click(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("X pixel coordinate.")] float x,
         [Description("Y pixel coordinate.")] float y,
         [Description("InputModifier name held during the click (None, Ctrl, Shift, Alt, or combos like CtrlShift). Default None. Unrecognised text (Cmd, Super, a typo) is REFUSED rather than treated as None, because a dropped modifier delivers a bare key or click - often a different binding rather than a no-op.")] string mods = "None",
         [Description("Clicks in the run: 1 a single click, 2 a double, 3 a triple. The whole run is delivered the way SDL delivers it -- a double click arrives as a press counted 1 then a press counted 2 -- so a control that does one thing on the single click and another on the double sees both.")] int clicks = 1,
+        [Description("Pointer to press as: mouse (default), touch (also finger) or pen, in any case. The app reads it as SdlWindowView.CurrentPointerSource, and a pen also sets PenSeen and fires OnPenSeen as a real one does. Unknown text is REFUSED, nothing is dispatched. An app built on SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.")] string source = "mouse",
         [Description("Target instance pid (0 = the only running instance).")] int instance = 0,
         CancellationToken ct = default)
     {
         var target = await ResolveAsync(discovery, instance, ct);
-        await new InspectorClient(target).ClickAsync(x, y, mods, clicks, ct);
+        var client = new InspectorClient(target);
+        if (IsMouse(source)) await client.ClickAsync(x, y, mods, clicks, ct);
+        else await client.ClickAsync(x, y, mods, clicks, source, ct);
         return "ok";
     }
 
-    [McpServerTool, Description("Click the button whose label (ButtonHit action, e.g. 'Tab:Planner') matches. Use describe_ui to see labels.")]
+    [McpServerTool, Description("Click the button whose label (ButtonHit action, e.g. 'Tab:Planner') matches. Use describe_ui to see labels. Pass source touch or pen to click as that pointer.")]
     public static async Task<string> click_label(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("The button label / action string to click. This parameter is named 'label'.")] string label = "",
         [Description("Clicks in the run: 1 a single click, 2 a double, 3 a triple. The whole run is delivered the way SDL delivers it -- a double click arrives as a press counted 1 then a press counted 2 -- so a control that does one thing on the single click and another on the double sees both.")] int clicks = 1,
+        [Description("Pointer to press as: mouse (default), touch (also finger) or pen, in any case. The app reads it as SdlWindowView.CurrentPointerSource, and a pen also sets PenSeen and fires OnPenSeen as a real one does. Unknown text is REFUSED, nothing is dispatched. An app built on SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.")] string source = "mouse",
         [Description("Target instance pid (0 = the only running instance).")] int instance = 0,
         CancellationToken ct = default)
     {
@@ -110,7 +114,7 @@ public sealed class InspectorTools
             "A ButtonHit action string as describe_ui reports it, e.g. 'Tab:Planner'.");
 
         var target = await ResolveAsync(discovery, instance, ct);
-        var result = await socket.SendAsync(target, "clickLabel", Json.Obj(("label", label), ("clicks", clicks)), ct);
+        var result = await socket.SendAsync(target, "clickLabel", Json.Obj(("label", label), ("clicks", clicks), ("source", IsMouse(source) ? null : source)), ct);
         return result.GetString() ?? "ok";
     }
 
@@ -157,7 +161,7 @@ public sealed class InspectorTools
         return result.GetString() ?? "ok";
     }
 
-    [McpServerTool, Description("Synthesize a left-button press-drag-release from (x1,y1) to (x2,y2) -- e.g. to pan the sky map or FITS viewer. Emits interpolated motion events between the endpoints so integrate-per-move pan handlers see a smooth path, not a teleport. Pass mods to hold a modifier during the drag.")]
+    [McpServerTool, Description("Synthesize a left-button press-drag-release from (x1,y1) to (x2,y2) -- e.g. to pan the sky map or FITS viewer. Emits interpolated motion events between the endpoints so integrate-per-move pan handlers see a smooth path, not a teleport. Pass mods to hold a modifier during the drag. Pass source touch or pen to drag as that pointer.")]
     public static async Task<string> drag(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("Start X pixel.")] float x1,
         [Description("Start Y pixel.")] float y1,
@@ -165,15 +169,18 @@ public sealed class InspectorTools
         [Description("End Y pixel.")] float y2,
         [Description("InputModifier held during the drag (None, Ctrl, Shift, Alt, or combos like CtrlShift). Default None. Unrecognised text (Cmd, Super, a typo) is REFUSED rather than treated as None, because a dropped modifier delivers a bare key or click - often a different binding rather than a no-op.")] string mods = "None",
         [Description("Interpolated motion events between start and end (1-64). Default 8.")] int steps = 8,
+        [Description("Pointer to press as: mouse (default), touch (also finger) or pen, in any case. The app reads it as SdlWindowView.CurrentPointerSource, and a pen also sets PenSeen and fires OnPenSeen as a real one does. Unknown text is REFUSED, nothing is dispatched. An app built on SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.")] string source = "mouse",
         [Description("Target instance pid (0 = the only running instance).")] int instance = 0,
         CancellationToken ct = default)
     {
         var target = await ResolveAsync(discovery, instance, ct);
-        await new InspectorClient(target).DragAsync(x1, y1, x2, y2, mods, steps, ct);
+        var client = new InspectorClient(target);
+        if (IsMouse(source)) await client.DragAsync(x1, y1, x2, y2, mods, steps, ct);
+        else await client.DragAsync(x1, y1, x2, y2, mods, steps, source, ct);
         return "ok";
     }
 
-    [McpServerTool, Description("Move the pointer from (x1,y1) to (x2,y2) with NO button held -- HOVER, not a drag. Emits interpolated motion events between the endpoints. This is the only verb that can reach hover-driven behaviour: a hover highlight, a tooltip, a cursor change, a readout that tracks the pointer. click / drag / press_hold all arrive with a button DOWN, so none of them can drive it.")]
+    [McpServerTool, Description("Move the pointer from (x1,y1) to (x2,y2) with NO button held -- HOVER, not a drag. Emits interpolated motion events between the endpoints. This is the only verb that can reach hover-driven behaviour: a hover highlight, a tooltip, a cursor change, a readout that tracks the pointer. click / drag / press_hold all arrive with a button DOWN, so none of them can drive it. Pass source touch or pen to hover as that pointer.")]
     public static async Task<string> move(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("Start X pixel.")] float x1,
         [Description("Start Y pixel.")] float y1,
@@ -181,25 +188,29 @@ public sealed class InspectorTools
         [Description("End Y pixel.")] float y2,
         [Description("Interpolated motion events between start and end (1-64). Default 8. More steps matter for anything that integrates per event rather than reading the latest position.")] int steps = 8,
         [Description("Modifier(s) held while moving (None, Ctrl, Shift, Alt, or combos like CtrlShift), carried on every motion event as a held key is -- for a hover that answers to a key. Default None.")] string mods = "None",
+        [Description("Pointer to press as: mouse (default), touch (also finger) or pen, in any case. The app reads it as SdlWindowView.CurrentPointerSource, and a pen also sets PenSeen and fires OnPenSeen as a real one does. Unknown text is REFUSED, nothing is dispatched. An app built on SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.")] string source = "mouse",
         [Description("Target instance pid (0 = the only running instance).")] int instance = 0,
         CancellationToken ct = default)
     {
         var target = await ResolveAsync(discovery, instance, ct);
-        await new InspectorClient(target).MoveAsync(x1, y1, x2, y2, steps, mods, ct);
+        var client = new InspectorClient(target);
+        if (IsMouse(source)) await client.MoveAsync(x1, y1, x2, y2, steps, mods, ct);
+        else await client.MoveAsync(x1, y1, x2, y2, steps, mods, source, ct);
         return "ok";
     }
 
-    [McpServerTool, Description("Synthesize a left-button PRESS-AND-HOLD at (x, y): mouse-down, hold the button for `seconds` while the app KEEPS RENDERING (so hold-duration logic -- long-press, hold-to-repeat, charge-up -- ticks through the hold), then mouse-up. The hold runs on the app's per-frame command pump; it does NOT block the render thread. Returns after the hold completes. Use this instead of drag for a stationary timed press; use drag for movement.")]
+    [McpServerTool, Description("Synthesize a left-button PRESS-AND-HOLD at (x, y): mouse-down, hold the button for `seconds` while the app KEEPS RENDERING (so hold-duration logic -- long-press, hold-to-repeat, charge-up -- ticks through the hold), then mouse-up. The hold runs on the app's per-frame command pump; it does NOT block the render thread. Returns after the hold completes. Use this instead of drag for a stationary timed press; use drag for movement. Pass source touch or pen to hold as that pointer (the release carries it too).")]
     public static async Task<string> press_hold(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("X pixel.")] float x,
         [Description("Y pixel.")] float y,
         [Description("Hold duration in seconds (0.05-300). Note: very long holds may hit the MCP client's own tool-call timeout.")] double seconds = 1.0,
         [Description("InputModifier held during the press (None, Ctrl, Shift, Alt, or combos like CtrlShift). Default None. Unrecognised text (Cmd, Super, a typo) is REFUSED rather than treated as None, because a dropped modifier delivers a bare key or click - often a different binding rather than a no-op.")] string mods = "None",
+        [Description("Pointer to press as: mouse (default), touch (also finger) or pen, in any case. The app reads it as SdlWindowView.CurrentPointerSource, and a pen also sets PenSeen and fires OnPenSeen as a real one does. Unknown text is REFUSED, nothing is dispatched. An app built on SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.")] string source = "mouse",
         [Description("Target instance pid (0 = the only running instance).")] int instance = 0,
         CancellationToken ct = default)
     {
         var target = await ResolveAsync(discovery, instance, ct);
-        var result = await socket.SendAsync(target, "pressHold", Json.Obj(("x", x), ("y", y), ("mods", mods), ("seconds", seconds)), ct);
+        var result = await socket.SendAsync(target, "pressHold", Json.Obj(("x", x), ("y", y), ("mods", mods), ("seconds", seconds), ("source", IsMouse(source) ? null : source)), ct);
         return result.GetString() ?? "ok";
     }
 
@@ -349,7 +360,8 @@ public sealed class InspectorTools
         + "state. Returns a JSON array of per-step result fragments (same shape each tool returns "
         + "individually). Prefer this over many separate calls: it avoids per-call latency and "
         + "drives deterministic measurement sequences. Each step is {\"method\":\"...\",\"params\":{...}} "
-        + "where method is one of key, click, clickLabel, text, scroll, drag, frameStats, describe, "
+        + "where method is one of key, click, clickLabel, text, scroll, drag, move, frameStats, describe, "
+        + "(click, clickLabel, drag and move take an optional params.source: mouse, touch or pen; unknown text is refused), "
         + "screenshot, postSignal, signals, ping, or 'wait' with params {\"frames\":N} to idle N rendered "
         + "frames (e.g. to let async work settle). Nested batch is not allowed. NOTE: a 'screenshot' step returns raw "
         + "rgba+gzip JSON, not an image -- use the standalone screenshot tool when you want the picture.")]
@@ -448,6 +460,10 @@ public sealed class InspectorTools
     /// key wrong -- not omitting it -- is the failure that actually happens.
     /// </para>
     /// </summary>
+    // Mouse is the default and is sent as no source at all, so a call without the argument keeps its wire shape.
+    private static bool IsMouse(string? source)
+        => string.IsNullOrWhiteSpace(source) || source.Trim().Equals("mouse", StringComparison.OrdinalIgnoreCase);
+
     private static string MissingArg(string tool, string parameter, string expected)
         => $"error: {tool} requires a '{parameter}' argument. {expected}";
 

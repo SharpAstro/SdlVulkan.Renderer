@@ -60,6 +60,10 @@ builder.Services
               - describe_ui      The live clickable-region tree (bounds + role + label) + app state.
               - screenshot       PNG of the instance's current window frame.
               - click / click_label   Synthesize a mouse click by pixel or by button label.
+              - click, click_label, drag, move, press_hold   Take an optional source (mouse, touch or pen;
+                                 default mouse) to press as a finger or a pen; a pen also fires the
+                                 app's OnPenSeen. Unknown text is refused. An app built on
+                                 SharpAstro.SdlVulkan before 8.2 ignores it and gets mouse input.
               - press_key / type_text  Inject keyboard input.
               - move             Pointer motion with NO button held -- hover. The only verb that
                                  reaches a hover highlight, tooltip or cursor change; click, drag and
