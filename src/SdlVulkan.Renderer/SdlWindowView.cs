@@ -97,27 +97,47 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>Fan a button press out to <see cref="OnMouseDown"/> + <see cref="OnPointerInput"/>. Returns consumed.</summary>
-    internal bool DispatchPointerDown(byte sdlButton, float x, float y, byte clicks, InputModifier mods)
+    internal bool DispatchPointerDown(byte sdlButton, float x, float y, byte clicks, InputModifier mods,
+        PointerSource source = PointerSource.Mouse)
     {
-        var consumed = OnMouseDown?.Invoke(sdlButton, x, y, clicks, mods) == true;
-        if (OnPointerInput?.Invoke(new InputEvent.MouseDown(x, y, ToMouseButton(sdlButton), mods, clicks)) == true)
+        var previous = CurrentPointerSource;
+        CurrentPointerSource = source;
+        try
         {
-            consumed = true;
+            var consumed = OnMouseDown?.Invoke(sdlButton, x, y, clicks, mods) == true;
+            if (OnPointerInput?.Invoke(new InputEvent.MouseDown(x, y, ToMouseButton(sdlButton), mods, clicks)) == true)
+            {
+                consumed = true;
+            }
+            return consumed;
         }
-        return consumed;
+        finally
+        {
+            CurrentPointerSource = previous;
+        }
     }
 
     /// <summary>Fan a pointer move out to <see cref="OnMouseMove"/> + <see cref="OnPointerInput"/>. Returns consumed.</summary>
     /// <param name="mods">The modifiers held while moving (DIR.Lib 11.0's <c>MouseMove.Modifiers</c>), read
     /// from the keyboard state as a press reads them, so a hover can answer to a held key.</param>
-    internal bool DispatchPointerMove(float x, float y, InputModifier mods = InputModifier.None)
+    internal bool DispatchPointerMove(float x, float y, InputModifier mods = InputModifier.None,
+        PointerSource source = PointerSource.Mouse)
     {
-        var consumed = OnMouseMove?.Invoke(x, y) == true;
-        if (OnPointerInput?.Invoke(new InputEvent.MouseMove(x, y, MouseButton.None, mods)) == true)
+        var previous = CurrentPointerSource;
+        CurrentPointerSource = source;
+        try
         {
-            consumed = true;
+            var consumed = OnMouseMove?.Invoke(x, y) == true;
+            if (OnPointerInput?.Invoke(new InputEvent.MouseMove(x, y, MouseButton.None, mods)) == true)
+            {
+                consumed = true;
+            }
+            return consumed;
         }
-        return consumed;
+        finally
+        {
+            CurrentPointerSource = previous;
+        }
     }
 
     /// <summary>
@@ -126,22 +146,51 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// signature drops them). Returns consumed (legacy <see cref="OnMouseUp"/> is void, so only
     /// <see cref="OnPointerInput"/> can consume).
     /// </summary>
-    internal bool DispatchPointerUp(byte sdlButton, float x, float y)
+    internal bool DispatchPointerUp(byte sdlButton, float x, float y, PointerSource source = PointerSource.Mouse)
     {
-        OnMouseUp?.Invoke(sdlButton);
-        return OnPointerInput?.Invoke(new InputEvent.MouseUp(x, y, ToMouseButton(sdlButton))) == true;
+        var previous = CurrentPointerSource;
+        CurrentPointerSource = source;
+        try
+        {
+            OnMouseUp?.Invoke(sdlButton);
+            return OnPointerInput?.Invoke(new InputEvent.MouseUp(x, y, ToMouseButton(sdlButton))) == true;
+        }
+        finally
+        {
+            CurrentPointerSource = previous;
+        }
     }
 
     /// <summary>Fan a wheel tick out to <see cref="OnMouseWheel"/> + <see cref="OnPointerInput"/>. Returns consumed.</summary>
-    internal bool DispatchPointerWheel(float scrollY, float x, float y, InputModifier mods)
+    internal bool DispatchPointerWheel(float scrollY, float x, float y, InputModifier mods,
+        PointerSource source = PointerSource.Mouse)
     {
-        var consumed = OnMouseWheel?.Invoke(scrollY, x, y) == true;
-        if (OnPointerInput?.Invoke(new InputEvent.Scroll(scrollY, x, y, mods)) == true)
+        var previous = CurrentPointerSource;
+        CurrentPointerSource = source;
+        try
         {
-            consumed = true;
+            var consumed = OnMouseWheel?.Invoke(scrollY, x, y) == true;
+            if (OnPointerInput?.Invoke(new InputEvent.Scroll(scrollY, x, y, mods)) == true)
+            {
+                consumed = true;
+            }
+            return consumed;
         }
-        return consumed;
+        finally
+        {
+            CurrentPointerSource = previous;
+        }
     }
+
+    /// <summary>
+    /// The pointer the event being dispatched right now came from (issue #238): read it inside <see cref="OnMouseDown"/>,
+    /// <see cref="OnMouseMove"/>, <see cref="OnMouseUp"/> and <see cref="OnPointerInput"/>. A release or move the library makes
+    /// itself while one source holds a button (a takeover, a lost release, a pen-up) belongs to the source whose button it ends,
+    /// and the move and press after a takeover to the source that took over. A wheel tick reads the source of the wheel's mouse
+    /// id. Null outside a dispatch (also after a handler threw), and during <see cref="InputEvent.PointerLeft"/> and the pinch
+    /// callbacks, where SDL names no such pointer. Read it on the loop's thread, inside the handler.
+    /// </summary>
+    public PointerSource? CurrentPointerSource { get; private set; }
 
     // ---------------------------------------------------------------------------------------------
     // Pointer leave. Only the real SDL path calls these (the DebugInspector goes through the
@@ -186,12 +235,45 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// <summary>Whether this view's hold belongs to <paramref name="source"/>.</summary>
     internal bool HoldsFor(InputTrace.Source source) => _hold.Owner == source;
 
+    /// <summary>
+    /// Whether a pen has been seen by this app (in range, moving or pressing). A pen belongs to the machine, not to a window, so
+    /// a view added after the first pen was seen starts with this true and gets no <see cref="OnPenSeen"/> call (issue #238).
+    /// </summary>
+    public bool PenSeen { get; private set; }
+
+    /// <summary>
+    /// Called once, on the loop's thread, when a pen is first seen: coming into range, moving, or pressing, whichever is first,
+    /// and before the first pen press is dispatched. Never for a mouse or touch. Hosts show pen-only UI from it. Not called for
+    /// a view that was added after the pen was seen (<see cref="PenSeen"/> is already true there).
+    /// </summary>
+    public Action? OnPenSeen { get; set; }
+
+    /// <summary>For a view added after a pen was seen: PenSeen is true and no callback follows.</summary>
+    internal void MarkPenSeenQuietly() => PenSeen = true;
+
+    /// <summary>Marks the pen as seen and tells the host, once. Arms a frame only when a handler is set, so a host that does not
+    /// ask sees the same redraws as before.</summary>
+    internal void NotePenSeen()
+    {
+        if (PenSeen)
+        {
+            return;
+        }
+        PenSeen = true;
+        if (OnPenSeen is { } handler)
+        {
+            handler();
+            NeedsRedraw = true;
+        }
+    }
+
     /// <summary>A real button press. A press arms a frame when it was dispatched; a dropped one arms none.</summary>
     internal void PointerDown(InputTrace.Source source, byte sdlButton, float x, float y, byte clicks, InputModifier mods)
     {
         _steps.Clear();
         if (source == InputTrace.Source.PenMouse)
         {
+            NotePenSeen();
             BeginPenGate();
         }
         _hold.Down(source, sdlButton, x, y, _steps);
@@ -212,6 +294,10 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     internal void PointerMotion(InputTrace.Source source, float x, float y, uint buttons, InputModifier mods)
     {
         _steps.Clear();
+        if (source == InputTrace.Source.PenMouse)
+        {
+            NotePenSeen();
+        }
         _hold.Move(source, x, y, buttons, _steps);
         FinishRelease(Apply(mods, 1));
         EndPenGateIfReleased();
@@ -251,12 +337,12 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
             switch (step.Kind)
             {
                 case PointerHold.StepKind.Down:
-                    DispatchPointerDown(step.Button, step.X, step.Y, clicks, mods);
+                    DispatchPointerDown(step.Button, step.X, step.Y, clicks, mods, PointerSourceMap.Of(step.Source));
                     consumed = true; // a press always arms a frame
                     break;
                 case PointerHold.StepKind.Up:
                     _appliedUp = true;
-                    if (DispatchPointerUp(step.Button, step.X, step.Y))
+                    if (DispatchPointerUp(step.Button, step.X, step.Y, PointerSourceMap.Of(step.Source)))
                     {
                         consumed = true;
                     }
@@ -266,7 +352,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
                     {
                         MouseX = step.X;
                         MouseY = step.Y;
-                        if (DispatchPointerMove(step.X, step.Y, mods))
+                        if (DispatchPointerMove(step.X, step.Y, mods, PointerSourceMap.Of(step.Source)))
                         {
                             // Every move a handler took owes a frame, and frame pacing (NextFrameDueTimestamp) is the one
                             // thing that sets its rate: all the moves of a refresh fold into the frame drawn at its end.
