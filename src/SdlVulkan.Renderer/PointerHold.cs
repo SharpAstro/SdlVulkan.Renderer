@@ -156,7 +156,8 @@ internal sealed class PointerHold
         {
             _penUpSent = false;
         }
-        if (_held != 0 && _heldBack)
+        var stillForeign = _held != 0 && _heldBack;
+        if (stillForeign)
         {
             // SDL has one shared position and a second button's press carries it (another source's, after a stray move):
             // the owner's press goes out where the owner last was.
@@ -177,7 +178,8 @@ internal sealed class PointerHold
         _held |= Bit(button);
         _ownerX = x;
         _ownerY = y;
-        _heldBack = false;
+        // SDL's position stays the other source's until the owner moves, so the releases that follow use the owner's too.
+        _heldBack = stillForeign;
         steps.Add(new Step(StepKind.Down, button, x, y));
     }
 
@@ -222,7 +224,8 @@ internal sealed class PointerHold
         _held &= ~Bit(button);
         _ownerX = rx;
         _ownerY = ry;
-        _heldBack = false;
+        // Another button still held: SDL's position is still the stray one, so the next release goes out at the owner's too.
+        _heldBack = _heldBack && _held != 0;
         if (_held == 0)
         {
             _doubt = false;

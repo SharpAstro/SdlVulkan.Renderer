@@ -187,6 +187,7 @@ public class PointerHoldTests
     {
         var r = new Rig();
         r.Down(Src.PenMouse, 10, 10);
+        r.Take();
         r.Down(Src.Mouse, 50, 50);
         r.Up(Src.Mouse, 50, 50);
         r.Take().ShouldBe([U(1, "10,10"), "M 50,50", D(1), U(1, "50,50")]);
@@ -206,6 +207,7 @@ public class PointerHoldTests
     {
         var r = new Rig();
         r.Down(Src.PenMouse, 10, 10);
+        r.Take();
         r.View.PointerFocusLost();
         r.Move(Src.Mouse, 70, 70); // the hold is in doubt: this ends it
         r.Take().ShouldBe([U(1, "10,10"), "M 70,70"]);
