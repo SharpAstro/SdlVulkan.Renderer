@@ -114,7 +114,7 @@ public sealed class InspectorTools
             "A ButtonHit action string as describe_ui reports it, e.g. 'Tab:Planner'.");
 
         var target = await ResolveAsync(discovery, instance, ct);
-        var result = await socket.SendAsync(target, "clickLabel", Json.Obj(("label", label), ("clicks", clicks), ("source", IsMouse(source) ? null : source)), ct);
+        var result = await socket.SendAsync(target, "clickLabel", Json.Obj(WithSource(source, ("label", label), ("clicks", clicks))), ct);
         return result.GetString() ?? "ok";
     }
 
@@ -210,7 +210,7 @@ public sealed class InspectorTools
         CancellationToken ct = default)
     {
         var target = await ResolveAsync(discovery, instance, ct);
-        var result = await socket.SendAsync(target, "pressHold", Json.Obj(("x", x), ("y", y), ("mods", mods), ("seconds", seconds), ("source", IsMouse(source) ? null : source)), ct);
+        var result = await socket.SendAsync(target, "pressHold", Json.Obj(WithSource(source, ("x", x), ("y", y), ("mods", mods), ("seconds", seconds))), ct);
         return result.GetString() ?? "ok";
     }
 
@@ -361,9 +361,9 @@ public sealed class InspectorTools
         + "individually). Prefer this over many separate calls: it avoids per-call latency and "
         + "drives deterministic measurement sequences. Each step is {\"method\":\"...\",\"params\":{...}} "
         + "where method is one of key, click, clickLabel, text, scroll, drag, move, frameStats, describe, "
-        + "(click, clickLabel, drag and move take an optional params.source: mouse, touch or pen; unknown text is refused), "
         + "screenshot, postSignal, signals, ping, or 'wait' with params {\"frames\":N} to idle N rendered "
-        + "frames (e.g. to let async work settle). Nested batch is not allowed. NOTE: a 'screenshot' step returns raw "
+        + "frames (e.g. to let async work settle). click, clickLabel, drag and move take an optional params.source: "
+        + "mouse, touch or pen; unknown text is refused. Nested batch is not allowed. NOTE: a 'screenshot' step returns raw "
         + "rgba+gzip JSON, not an image -- use the standalone screenshot tool when you want the picture.")]
     public static async Task<string> batch(InspectorDiscoveryClient discovery, InspectorSocketClient socket,
         [Description("JSON array of steps. Example: [{\"method\":\"key\",\"params\":{\"key\":\"Minus\"}},{\"method\":\"wait\",\"params\":{\"frames\":3}},{\"method\":\"describe\"}] -- this parameter is named 'stepsJson', and it takes that array as a STRING.")] string stepsJson = "",
@@ -442,6 +442,14 @@ public sealed class InspectorTools
 
     // ---------------- helpers ----------------
 
+    // Mouse is the default and is sent as no source at all, so a call without the argument keeps its wire shape.
+    private static bool IsMouse(string? source)
+        => string.IsNullOrWhiteSpace(source) || source.Trim().Equals("mouse", StringComparison.OrdinalIgnoreCase);
+
+    // The fields, plus the source only when it is not mouse: the field is left out, never sent as null.
+    private static (string Name, object? Value)[] WithSource(string? source, params (string Name, object? Value)[] fields)
+        => IsMouse(source) ? fields : [.. fields, ("source", source)];
+
     /// <summary>
     /// The reply for an argument a tool cannot work without.
     /// <para>
@@ -460,10 +468,6 @@ public sealed class InspectorTools
     /// key wrong -- not omitting it -- is the failure that actually happens.
     /// </para>
     /// </summary>
-    // Mouse is the default and is sent as no source at all, so a call without the argument keeps its wire shape.
-    private static bool IsMouse(string? source)
-        => string.IsNullOrWhiteSpace(source) || source.Trim().Equals("mouse", StringComparison.OrdinalIgnoreCase);
-
     private static string MissingArg(string tool, string parameter, string expected)
         => $"error: {tool} requires a '{parameter}' argument. {expected}";
 

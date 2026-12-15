@@ -87,11 +87,48 @@ public class PenSeenTests
     public void AViewAddedAfterThePenWasSeenStartsSeenWithNoCallback()
     {
         var log = new List<string>();
-        var v = NewView(log);
-        v.MarkPenSeenQuietly();
-        v.PenSeen.ShouldBeTrue();
-        v.PointerMotion(Src.PenMouse, 3, 3, 0, InputModifier.None);
+        var seen = NewView(log);
+        seen.NotePenSeen();
+        log.Clear();
+        var list = new List<SdlWindowView> { seen };
+        var late = NewView(log);
+        SdlEventLoop.AddToViewList(list, late);
+        list.ShouldBe([seen, late]);
+        late.PenSeen.ShouldBeTrue();
+        late.PointerMotion(Src.PenMouse, 3, 3, 0, InputModifier.None);
         log.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AViewAddedBeforeAnyPenWasSeenStartsUnseen()
+    {
+        var log = new List<string>();
+        var list = new List<SdlWindowView> { NewView(log) };
+        var v = NewView(log);
+        SdlEventLoop.AddToViewList(list, v);
+        v.PenSeen.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AHandlerMayAddAndRemoveViewsWhileTheyAreTold()
+    {
+        var log = new List<string>();
+        var a = NewView(log);
+        var b = NewView(log);
+        var c = NewView(log);
+        var added = NewView(log);
+        var list = new List<SdlWindowView> { a, b, c };
+        a.OnPenSeen = () =>
+        {
+            SdlEventLoop.AddToViewList(list, added); // a window opened from the handler
+            list.Remove(b); // and one closed
+        };
+        Should.NotThrow(() => SdlEventLoop.NotePenSeenOn(list));
+        a.PenSeen.ShouldBeTrue();
+        b.PenSeen.ShouldBeFalse(); // removed by an earlier handler: not told
+        c.PenSeen.ShouldBeTrue();
+        added.PenSeen.ShouldBeTrue(); // added during the pen's first sighting: quiet, no callback
+        log.ShouldBe(["P"]); // only c's handler from NewView; a's was replaced
     }
 
     [Fact]

@@ -44,6 +44,9 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
     private string _startedAtUtc = ""; // set only on the active path: formatting it roots DateTime/culture code a trimmed publish must not keep
     private DebugInspectorCore? _core;
 
+    /// <summary>The clock pressHold's release reads; null is the wall clock. A seam so a test moves time with no wait.</summary>
+    internal Func<long>? NowMs { get; set; }
+
     private DebugInspector(SdlEventLoop loop, SdlWindowView view, DebugInspectorOptions opts)
     {
         _opts = opts;
@@ -288,7 +291,8 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
     {
         if (source == PointerSource.Pen)
         {
-            SdlEventLoop.NotePenSeenOn([_view]);
+            _view.NotePenSeen(); // the attached view, even if the loop does not list it
+            _loop.NotePenSeen(); // and every open window, as a real pen tells them
         }
     }
 
@@ -470,7 +474,7 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         NoteSource(source);
         _view.DispatchPointerMove(x, y, InputModifier.None, source); // cache the position; consumers may read it on MouseUp
         _view.DispatchPointerDown(1, x, y, 1, mods, source);
-        return new HoldOperation(_view, x, y, durationMs, source);
+        return new HoldOperation(_view, x, y, durationMs, source, NowMs);
     }
 
     /// <summary>The left button held down for a wall-clock duration, then released.</summary>
