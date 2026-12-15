@@ -582,7 +582,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
 
             if (FrameLog && _inputTrace.TryTakeSummary(Stopwatch.GetTimestamp(), Stopwatch.Frequency, out var input))
                 SdlVulkanLog.Logger.InputTraced(input.Seconds, input.Mouse, input.TouchMouse, input.PenMouse, input.Finger,
-                    input.Wheel, input.Key, input.AgeAvgMs, input.AgeMaxMs);
+                    input.Wheel, input.Key, input.HeldBack, input.AgeAvgMs, input.AgeMaxMs);
 
             // Every iteration, incl. when nothing rendered (idle, or every window minimized): a host's proof of life,
             // and the debug inspector's pump.
@@ -1024,6 +1024,31 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     // come through here.
     private static float PointerScale(SdlWindowView view) => view.Window.PixelDensity;
 
+    private static InputTrace.Source PointerSource(uint which)
+        => InputTrace.MouseSource(which, TouchMouseID, unchecked((uint)PenMouseID));
+
+    // What a hold dropped goes into SDLVK_FRAME_LOG's input line, so a person with a pen can see that the stray mouse
+    // events are the ones held back.
+    private void CountHeldBack(SdlWindowView view) => _inputTrace.CountHeldBack(view.TakeHeldBack());
+
+    // The view a release belongs to: the one whose hold is this source's, else the window the event names.
+    private SdlWindowView? ViewForRelease(uint windowId, InputTrace.Source source)
+    {
+        TryView(windowId, out var named);
+        if (named is not null && named.HoldsFor(source))
+        {
+            return named;
+        }
+        foreach (var holder in _viewList)
+        {
+            if (holder.HoldsFor(source))
+            {
+                return holder;
+            }
+        }
+        return named;
+    }
+
     // SDLVK_FRAME_LOG's input line (InputTrace): what was dispatched, by source, and how long it had queued.
     private readonly InputTrace _inputTrace = new();
 
@@ -1191,19 +1216,31 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 break;
 
 #if !ANDROID
+            case EventType.PenUp:
+                // SDL pushes the pen-up just before the mouse-up it makes, and a mouse resync can swallow that one (#236).
+                if (ViewForRelease(evt.PTouch.WindowID, InputTrace.Source.PenMouse) is { } vpu)
+                {
+                    vpu.PointerPenUp();
+                    CountHeldBack(vpu);
+                }
+                break;
+
             case EventType.PenProximityOut:
                 // A pen leaving range sends no release when it was mid-stroke on some drivers: end its stroke (#236).
-                foreach (var vpp in _viewList)
+                if (ViewForRelease(evt.PProximity.WindowID, InputTrace.Source.PenMouse) is { } vpp)
                 {
-                    if (vpp.PressOwner == InputTrace.Source.PenMouse && vpp.ReleaseHeldButtons())
-                        vpp.NeedsRedraw = true;
+                    vpp.PointerPenOut();
+                    CountHeldBack(vpp);
                 }
                 break;
 
             case EventType.WindowFocusLost:
-                // The release may go to another window: never leave a button held (#236).
-                if (TryView(evt.Window.WindowID, out var vfl) && vfl.ReleaseHeldButtons())
-                    vfl.NeedsRedraw = true;
+                // Not an end of the hold: SDL's capture still delivers the release, and a drag that opens a window loses
+                // focus in the middle. It puts the hold in doubt (#236).
+                if (TryView(evt.Window.WindowID, out var vfl))
+                {
+                    vfl.PointerFocusLost();
+                }
                 break;
 
             case EventType.WindowFocusGained:
@@ -1293,33 +1330,25 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 if (TryView(evt.Button.WindowID, out var vmd))
                 {
                     var dScale = PointerScale(vmd);
-                    // A press while another source holds a button is dropped (#236).
-                    if (vmd.NoteButtonDown(evt.Button.Button, InputTrace.MouseSource(evt.Button.Which, TouchMouseID, unchecked((uint)PenMouseID))))
-                    {
-                        vmd.DispatchPointerDown(evt.Button.Button, evt.Button.X * dScale, evt.Button.Y * dScale, evt.Button.Clicks, GetModState().ToInputModifier);
-                        vmd.NeedsRedraw = true;
-                    }
+                    vmd.PointerDown(PointerSource(evt.Button.Which), evt.Button.Button, evt.Button.X * dScale, evt.Button.Y * dScale,
+                        evt.Button.Clicks, GetModState().ToInputModifier);
+                    CountHeldBack(vmd);
                 }
                 break;
 
             case EventType.MouseButtonUp:
-                if (TryView(evt.Button.WindowID, out var vmu))
+            {
+                // SDL's button-up event DOES carry the release coordinates, only the legacy Action<byte> signature drops them.
+                // SDL stamps the window under the pointer (or 0) on it, so the view that holds this source takes it (#236).
+                var uSource = PointerSource(evt.Button.Which);
+                if (ViewForRelease(evt.Button.WindowID, uSource) is { } vmu)
                 {
-                    // SDL's button-up event DOES carry the release coordinates — only the legacy
-                    // Action<byte> signature drops them. The synthesized event keeps them, so
-                    // position-dependent release logic (tap-vs-drag slop, tap-to-select) just works.
                     var uScale = PointerScale(vmu);
-                    if (!vmu.NoteButtonUp(evt.Button.Button, InputTrace.MouseSource(evt.Button.Which, TouchMouseID, unchecked((uint)PenMouseID))))
-                        break; // another source's release: the owner's stroke goes on (#236)
-                    var upConsumed = vmu.DispatchPointerUp(evt.Button.Button, evt.Button.X * uScale, evt.Button.Y * uScale);
-                    // A leave withheld while a button was held goes out after the release that clears the last one.
-                    var leaveConsumed = vmu.FlushPendingLeave();
-                    if (upConsumed || leaveConsumed)
-                    {
-                        vmu.NeedsRedraw = true;
-                    }
+                    vmu.PointerUp(uSource, evt.Button.Button, evt.Button.X * uScale, evt.Button.Y * uScale);
+                    CountHeldBack(vmu);
                 }
                 break;
+            }
 
             case EventType.WindowMouseLeave:
                 if (TryView(evt.Window.WindowID, out var vml) && vml.DispatchPointerLeave())
@@ -1338,33 +1367,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             case EventType.MouseMotion:
                 if (TryView(evt.Motion.WindowID, out var vmm))
                 {
-                    var mSource = InputTrace.MouseSource(evt.Motion.Which, TouchMouseID, unchecked((uint)PenMouseID));
-                    // The owner's release was lost (pen out of range, swallowed event): end the drag, never leave it held.
-                    if (vmm.OwnerReleaseLost(mSource, (uint)evt.Motion.State != 0))
-                    {
-                        if (vmm.ReleaseHeldButtons()) vmm.NeedsRedraw = true;
-                    }
-                    // While a button is held only the pressing pointer moves the pointer (#236).
-                    if (!vmm.AcceptMotion(mSource))
-                        break;
                     var mScale = PointerScale(vmm);
-                    var newMx = evt.Motion.X * mScale;
-                    var newMy = evt.Motion.Y * mScale;
-                    if (newMx != vmm.MouseX || newMy != vmm.MouseY)
-                    {
-                        vmm.MouseX = newMx;
-                        vmm.MouseY = newMy;
-                        if (vmm.DispatchPointerMove(vmm.MouseX, vmm.MouseY, GetModState().ToInputModifier))
-                        {
-                            // Every move a handler took owes a frame, and frame pacing (NextFrameDueTimestamp) is the one
-                            // thing that sets its rate: all the moves of a refresh fold into the frame drawn at its end.
-                            // A 30 fps limit used to sit here that DROPPED the arm of a move inside its window, from
-                            // before pacing existed. A host then had to redraw the dropped move on a timer of its own,
-                            // and the two clocks beat against each other: frames 14 ms apart, then a 65 ms hole, 13
-                            // updates a second under a moving pointer (the atlas's hover and pan, 2026-11-25).
-                            vmm.ArmForPointerMove();
-                        }
-                    }
+                    vmm.PointerMotion(PointerSource(evt.Motion.Which), evt.Motion.X * mScale, evt.Motion.Y * mScale,
+                        (uint)evt.Motion.State, GetModState().ToInputModifier);
+                    CountHeldBack(vmm);
                 }
                 break;
 

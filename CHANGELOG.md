@@ -9,14 +9,28 @@ this file disagrees with. Bump it there and add the entry here, in the same comm
 
 ## 8.1
 
-**A held button belongs to the pointer that pressed it** (#236). SDL reports the mouse, a pen and a touchscreen as separate
-mouse ids that all drive one cursor, so a pen stroke with the mouse parked, or a resting palm synthesising touch-mouse
-events, got stray points mixed in. Now, while a button is held, `SdlWindowView` takes motion, presses and releases only from
-the source that pressed it (`PressOwner`); another source's events are dropped and never touch `MouseX`/`MouseY`. A second
-source never takes over a stroke, hover with nothing held is unchanged, and the owner is cleared with the last release. No
-button stays stuck: focus lost, the owning pen leaving range and an owner's motion that reports no button each release the
-held buttons as a `MouseUp` at the last position (and flush a withheld leave). `ActiveFingers`/pinch are independent of a pen
-(SDL raises no finger event for one): a pen plus one palm is one finger, so no pinch.
+**A press belongs to the pointer that made it** (#236). SDL reports the mouse, a pen and a touchscreen as separate mouse ids that
+all drive one cursor, so a pen stroke with the mouse parked, or a resting palm that SDL turns into touch-mouse events, got stray
+points (and sometimes the stroke's own release) mixed in. The new internal `PointerHold` (owned by `SdlWindowView`, reached through
+its `PointerDown`/`PointerUp`/`PointerMotion` entry points) decides, and its doc comment holds the rule and the reasons:
+
+- While a button is held, only the source that pressed it (mouse, touch mouse or pen mouse) moves the pointer; motion from another
+  source is dropped and never touches `MouseX`/`MouseY`. With nothing held, all three hover as before.
+- The owner's release goes out at the owner's own last position when another source's motion was held back since its last event,
+  because SDL has one shared position and on Windows sends the pen's lift before the pen's motion.
+- A press by another source takes the hold over (the owner's buttons are released at its last position, then a move, then the
+  press), so a lost release is cleared by the next press; a touch press while a pen holds is the palm and is ignored, and a source
+  whose press was ignored or whose buttons were released for another stays silent until its button is up.
+- No button is left stuck: a pen ends on SDL's pen-up and on leaving range (and a mouse-source release during a pen stroke is
+  dropped, so a mouse resync cannot cut it short); a mouse or touch owner's motion that lacks a held button releases it; a press
+  of a held button releases it first; a release stamped with another window goes to the view that holds that source.
+- Focus lost puts the hold in doubt rather than ending it (SDL's capture still delivers the release, and a tab torn off loses
+  focus mid-drag): the owner's next motion with its button down clears the doubt, another source's first motion or press ends it.
+- `SDLVK_FRAME_LOG`'s input line gains "held back": the events the hold dropped, so a person with a pen can see the stray mouse
+  events are the ones removed (`InputTrace.Summary.HeldBack`).
+
+`ActiveFingers`/pinch are independent of a pen (SDL raises no finger event for one). `DebugInspector` still calls the
+`DispatchPointer*` methods directly and stays outside the hold.
 
 ## 8.0
 

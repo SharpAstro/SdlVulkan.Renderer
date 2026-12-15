@@ -163,93 +163,126 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     // is withheld until the last button is released; an enter first drops it.
     // ---------------------------------------------------------------------------------------------
 
-    private uint _heldButtons;
+    private readonly PointerHold _hold = new();
+    private readonly List<PointerHold.Step> _steps = [];
     private bool _leavePending;
 
-    private static uint ButtonBit(byte sdlButton) => 1u << (sdlButton & 31);
+    /// <summary>Whether a button is held (by whichever source), which withholds a window leave.</summary>
+    private bool AnyButtonHeld => _hold.IsHeld;
+
+    /// <summary>The source that holds the button(s), or null with nothing held.</summary>
+    internal InputTrace.Source? PressOwner => _hold.Owner;
+
+    /// <summary>The events dropped since the last call because another source held a button (#236).</summary>
+    internal int TakeHeldBack() => _hold.TakeHeldBack();
 
     // ---------------------------------------------------------------------------------------------
-    // Press ownership (issue #236). While a button is held, only the pointer that pressed it moves the
-    // pointer. SDL reports a pen, a touchscreen and the mouse as separate mouse ids, but they all drive ONE
-    // cursor, so a pen stroke with the real mouse parked (or a resting palm synthesising touch-mouse events)
-    // used to get stray points from the other source mixed in. The rules:
-    //  - The first press, with nothing held, makes its source the owner. Motion from another source is
-    //    dropped while it is held; MouseX/MouseY are not touched by a dropped event.
-    //  - A press from another source while one is held is dropped (not held, not dispatched), and so is its
-    //    release; a second source never takes over a stroke. A second button of the OWNER is held as usual.
-    //  - Hover with nothing held is unchanged: every source moves the pointer.
-    //  - The owner is cleared when the last button is released. A release that never comes (pen out of range,
-    //    focus lost, a window event swallowed) is recovered by ReleaseHeldButtons, which the loop calls on
-    //    focus lost, pen proximity out of the owning pen, and a motion of the owner that reports no button.
-    // Fingers: SDL raises no finger event for a pen, so ActiveFingers/pinch are independent of a pen stroke:
-    // a pen plus one resting palm is one finger (no pinch); two palm contacts pinch whatever the pen does.
-    // Their touch-mouse synthesis is dropped by the owner rule above while the pen holds a button.
+    // Pointer entry points of the real SDL path (issue #236): SdlEventLoop calls these and nothing else for a mouse button,
+    // mouse motion, a pen's lift or leaving range, and focus lost. PointerHold decides who may move the pointer while a button
+    // is held (the rule is on that type); these apply its steps through the DispatchPointer* methods above and arm the frame as
+    // the loop always did. DebugInspector keeps calling the DispatchPointer* methods directly and stays outside the hold.
     // ---------------------------------------------------------------------------------------------
 
-    private InputTrace.Source _pressOwner;
+    /// <summary>Whether this view's hold belongs to <paramref name="source"/>.</summary>
+    internal bool HoldsFor(InputTrace.Source source) => _hold.Owner == source;
 
-    /// <summary>The source that owns the held button(s), or null with nothing held.</summary>
-    internal InputTrace.Source? PressOwner => _heldButtons != 0 ? _pressOwner : null;
-
-    /// <summary>Record a real button press (SDL path only). Returns false when another source holds a button:
-    /// the press is dropped and must not be dispatched.</summary>
-    internal bool NoteButtonDown(byte sdlButton, InputTrace.Source source = InputTrace.Source.Mouse)
+    /// <summary>A real button press. A press arms a frame when it was dispatched; a dropped one arms none.</summary>
+    internal void PointerDown(InputTrace.Source source, byte sdlButton, float x, float y, byte clicks, InputModifier mods)
     {
-        if (_heldButtons != 0 && _pressOwner != source)
-        {
-            return false;
-        }
-        if (_heldButtons == 0)
-        {
-            _pressOwner = source;
-        }
-        _heldButtons |= ButtonBit(sdlButton);
-        return true;
+        _steps.Clear();
+        _hold.Down(source, sdlButton, x, y, _steps);
+        FinishRelease(Apply(mods, clicks));
     }
 
-    /// <summary>Record a real button release (SDL path only). Returns false when the release is another source's
-    /// than the owner's, or of a button not held: it is dropped and must not be dispatched.</summary>
-    internal bool NoteButtonUp(byte sdlButton, InputTrace.Source source = InputTrace.Source.Mouse)
+    /// <summary>A real button release. Arms a frame when a handler took it, or a withheld leave it flushed.</summary>
+    internal void PointerUp(InputTrace.Source source, byte sdlButton, float x, float y)
     {
-        if ((_heldButtons & ButtonBit(sdlButton)) == 0)
-        {
-            // Nothing held: a stray release (or a legacy caller) passes through as before.
-            return _heldButtons == 0;
-        }
-        if (_pressOwner != source)
-        {
-            return false;
-        }
-        _heldButtons &= ~ButtonBit(sdlButton);
-        return true;
+        _steps.Clear();
+        _hold.Up(source, sdlButton, x, y, _steps);
+        FinishRelease(Apply(InputModifier.None, 1));
     }
 
-    /// <summary>Whether a motion from <paramref name="source"/> may move the pointer: always with nothing held,
-    /// else only the owner's. See <see cref="OwnerReleaseLost"/> for the lost-release recovery.</summary>
-    internal bool AcceptMotion(InputTrace.Source source) => _heldButtons == 0 || _pressOwner == source;
+    /// <summary>A real motion; <paramref name="buttons"/> is SDL's button state of the event (bit 0 the left button).</summary>
+    internal void PointerMotion(InputTrace.Source source, float x, float y, uint buttons, InputModifier mods)
+    {
+        _steps.Clear();
+        _hold.Move(source, x, y, buttons, _steps);
+        FinishRelease(Apply(mods, 1));
+    }
 
-    /// <summary>Whether the owner's motion reports no button although one is held: the release was lost.</summary>
-    internal bool OwnerReleaseLost(InputTrace.Source source, bool eventHasButtons)
-        => _heldButtons != 0 && _pressOwner == source && !eventHasButtons;
+    /// <summary>SDL's pen-up (the pen's left button).</summary>
+    internal void PointerPenUp()
+    {
+        _steps.Clear();
+        _hold.PenUp(_steps);
+        FinishRelease(Apply(InputModifier.None, 1));
+    }
 
-    /// <summary>Releases every held button as a MouseUp at the last pointer position (so a consumer's drag ends),
-    /// clears the owner and flushes a withheld leave. Returns consumed. A no-op with nothing held.</summary>
-    internal bool ReleaseHeldButtons()
+    /// <summary>SDL's pen out of range: every button the pen holds ends.</summary>
+    internal void PointerPenOut()
+    {
+        _steps.Clear();
+        _hold.PenOut(_steps);
+        FinishRelease(Apply(InputModifier.None, 1));
+    }
+
+    /// <summary>The window lost focus: the hold is put in doubt, not ended (SDL's capture still delivers the release).</summary>
+    internal void PointerFocusLost() => _hold.FocusLost();
+
+    private bool _appliedUp;
+
+    // Dispatches the steps; returns whether a release or a drag move was taken by a handler (the redraw rule), and sets
+    // _appliedUp when any release went out so a withheld leave can follow.
+    private bool Apply(InputModifier mods, byte clicks)
     {
         var consumed = false;
-        for (byte b = 1; b < 32 && _heldButtons != 0; b++)
+        _appliedUp = false;
+        foreach (var step in _steps)
         {
-            if ((_heldButtons & ButtonBit(b)) == 0)
+            switch (step.Kind)
             {
-                continue;
-            }
-            _heldButtons &= ~ButtonBit(b);
-            if (DispatchPointerUp(b, MouseX, MouseY))
-            {
-                consumed = true;
+                case PointerHold.StepKind.Down:
+                    DispatchPointerDown(step.Button, step.X, step.Y, clicks, mods);
+                    consumed = true; // a press always arms a frame
+                    break;
+                case PointerHold.StepKind.Up:
+                    _appliedUp = true;
+                    if (DispatchPointerUp(step.Button, step.X, step.Y))
+                    {
+                        consumed = true;
+                    }
+                    break;
+                default:
+                    if (step.X != MouseX || step.Y != MouseY)
+                    {
+                        MouseX = step.X;
+                        MouseY = step.Y;
+                        if (DispatchPointerMove(step.X, step.Y, mods))
+                        {
+                            // Every move a handler took owes a frame, and frame pacing (NextFrameDueTimestamp) is the one
+                            // thing that sets its rate: all the moves of a refresh fold into the frame drawn at its end.
+                            // A 30 fps limit used to sit here that DROPPED the arm of a move inside its window, from
+                            // before pacing existed. A host then had to redraw the dropped move on a timer of its own,
+                            // and the two clocks beat against each other: frames 14 ms apart, then a 65 ms hole, 13
+                            // updates a second under a moving pointer (the atlas's hover and pan, 2026-11-25).
+                            ArmForPointerMove();
+                        }
+                    }
+                    break;
             }
         }
-        return FlushPendingLeave() || consumed;
+        return consumed;
+    }
+
+    // After the steps: a release that cleared the last button sends a withheld leave, and a handled release arms a frame.
+    private void FinishRelease(bool consumed)
+    {
+        var leave = _appliedUp && FlushPendingLeave();
+        if (consumed || leave)
+        {
+            NeedsRedraw = true;
+        }
+        _steps.Clear();
     }
 
     /// <summary>SDL's window mouse-leave. With no button held it goes out now as
@@ -257,7 +290,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// (see <see cref="FlushPendingLeave"/>) and returns false.</summary>
     internal bool DispatchPointerLeave()
     {
-        if (_heldButtons != 0)
+        if (AnyButtonHeld)
         {
             _leavePending = true;
             return false;
@@ -272,7 +305,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// <summary>After a release: sends the withheld leave once the last button is up. Returns what the handler returned.</summary>
     internal bool FlushPendingLeave()
     {
-        if (!_leavePending || _heldButtons != 0)
+        if (!_leavePending || AnyButtonHeld)
         {
             return false;
         }

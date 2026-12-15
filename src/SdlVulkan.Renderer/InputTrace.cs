@@ -40,12 +40,13 @@ internal sealed class InputTrace
 
     /// <summary>What was dispatched over <see cref="Seconds"/>, and how long it had waited in SDL's queue.</summary>
     internal readonly record struct Summary(
-        int Mouse, int TouchMouse, int PenMouse, int Finger, int Wheel, int Key, double AgeAvgMs, double AgeMaxMs, double Seconds);
+        int Mouse, int TouchMouse, int PenMouse, int Finger, int Wheel, int Key, int HeldBack, double AgeAvgMs, double AgeMaxMs, double Seconds);
 
     private readonly int[] _counts = new int[6];
     private double _ageSumMs;
     private double _ageMaxMs;
     private int _aged;
+    private int _heldBack;
     private bool _any;
     private long _since;
 
@@ -63,6 +64,16 @@ internal sealed class InputTrace
             _ageSumMs += ageMs;
             _aged++;
             _ageMaxMs = Math.Max(_ageMaxMs, ageMs);
+        }
+    }
+
+    /// <summary>Counts events a button hold dropped (another source's motion, presses and releases, issue #236).</summary>
+    internal void CountHeldBack(int n)
+    {
+        if (n > 0)
+        {
+            _heldBack += n;
+            _any = true;
         }
     }
 
@@ -93,12 +104,13 @@ internal sealed class InputTrace
 
         summary = new Summary(
             _counts[(int)Source.Mouse], _counts[(int)Source.TouchMouse], _counts[(int)Source.PenMouse],
-            _counts[(int)Source.Finger], _counts[(int)Source.Wheel], _counts[(int)Source.Key],
+            _counts[(int)Source.Finger], _counts[(int)Source.Wheel], _counts[(int)Source.Key], _heldBack,
             _aged > 0 ? _ageSumMs / _aged : 0, _ageMaxMs, elapsed);
         Array.Clear(_counts);
         _ageSumMs = 0;
         _ageMaxMs = 0;
         _aged = 0;
+        _heldBack = 0;
         _any = false;
         return true;
     }
