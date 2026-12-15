@@ -49,7 +49,7 @@ public class ActiveFingerTests
             };
         }
 
-        internal void FingerDown(long id, float x, float y, ulong touch = Screen) => View.FingerDown(touch, id, x, y, true);
+        internal void FingerDown(long id, float x, float y, ulong touch = Screen) => View.FingerDown(touch, id, x, y);
         internal void FingerMove(long id, float x, float y, ulong touch = Screen) => View.FingerMotion(touch, id, x, y, true);
         internal void FingerUp(long id, ulong touch = Screen) => View.FingerUp(touch, id);
         internal void PenDown(float x = 50, float y = 50) => View.PointerDown(Src.PenMouse, 1, x, y, 1, InputModifier.None);
@@ -114,6 +114,7 @@ public class ActiveFingerTests
         r.FingerMove(1, 55, 55, unchecked((ulong)SDL3.SDL.PenTouchID));
         r.PenUp();
         r.FingerUp(1, unchecked((ulong)SDL3.SDL.PenTouchID));
+        r.Counts.ShouldAllBe(c => c == 0); // inside every handler of the stroke
         r.Take().ShouldBe(["D 0", "M 55,55", "U 0"]);
         r.View.ActiveFingerCount.ShouldBe(1); // the palm counts again
     }
@@ -129,7 +130,9 @@ public class ActiveFingerTests
         r.View.ActiveFingerCount.ShouldBe(0);
         r.FingerMove(3, 500, 300);
         r.PenMove(70, 70);
-        r.Take().ShouldBe(["D 0", "M 70,70"]); // no pinch, every count read 0 inside the handlers
+        r.Counts.ShouldNotBeEmpty();
+        r.Counts.ShouldAllBe(c => c == 0); // every count read 0 inside the handlers
+        r.Take().ShouldBe(["D 0", "M 70,70"]); // no pinch
         r.PenUp();
         r.View.ActiveFingerCount.ShouldBe(2);
     }

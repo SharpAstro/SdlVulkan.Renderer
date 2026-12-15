@@ -26,10 +26,14 @@ namespace SdlVulkan.Renderer;
 /// <item>A press by another source while one is held takes the hold over: each button the owner holds is released at the owner's
 /// last position, then a move to the new position, then the press. So a hold whose release was lost is always cleared by the
 /// next press. The one exception is a touch press while a pen holds, which is the palm and is ignored. A source whose press was
-/// ignored, or whose buttons were released for another, stays silent (its motion and its release are dropped) until its button
-/// is up or it presses again, so the host never sees a release twice. A mouse or touch source's button-up is seen in a motion
-/// whose state lacks the button; a pen's state is not trusted, so a pen's silence ends with its release, its press, its lift
-/// or its leaving range.</item>
+/// ignored, or whose buttons were released for another, stays silent (its motion is dropped, and the release of each button
+/// it owed is dropped once) until its buttons are up or it presses again, so the host never sees a release twice. A mouse or
+/// touch source's button-up is seen in a motion whose state lacks the button; a pen's state is not trusted, so a pen's silence
+/// ends with its release, its press, its lift or its leaving range (its owed release of the left button still goes with the
+/// mouse-up that follows its lift).</item>
+/// <item>A press by the owner while another source's motion was held back goes out at the owner's own last position, as the
+/// owner's release does: SDL's one shared position is the other source's then, and a second button's press carries it. A
+/// release stamped with another window (SDL gives the coordinates relative to that window) is sent the same way.</item>
 /// <item>The pen's missing release: SDL pushes a pen-up just before the mouse-up it makes, and a pen leaving range sends none.
 /// The hold ends on <see cref="PenUp"/> (the left button) and <see cref="PenOut"/> (every button); the mouse-up that follows a
 /// pen-up is dropped as already sent. A release from the mouse source while a pen holds is dropped: on Windows a mouse resync
@@ -67,6 +71,9 @@ internal sealed class PointerHold
     private bool _heldBack;
     private bool _doubt;
     private readonly bool[] _silent = new bool[SourceCount];
+    // The buttons whose release the host was already given (a takeover, a palm): the source's own release of each is dropped
+    // once. One bit a button, like _held.
+    private readonly uint[] _owed = new uint[SourceCount];
     private bool _penUpSent;
 
     /// <summary>The events dropped because another source held a button, since <see cref="TakeHeldBack"/>.</summary>
@@ -114,16 +121,12 @@ internal sealed class PointerHold
     private void EndHold(List<Step> steps)
     {
         var old = _owner;
+        var mask = _held;
         ReleaseAll(steps);
-        // A pen's mouse-up, if one still comes, is the trailing one; a source's other late events are dropped as silent.
-        if (old == InputTrace.Source.PenMouse)
-        {
-            _penUpSent = true;
-        }
-        else
-        {
-            _silent[(int)old] = true;
-        }
+        // The old owner stays silent until each button it held has been released (a pen also ends it by its lift, its leaving
+        // range or a new press), and each of those releases is dropped once.
+        _silent[(int)old] = true;
+        _owed[(int)old] |= mask;
     }
 
     /// <summary>A press of <paramref name="button"/> by <paramref name="source"/> at a position in pixels.</summary>
@@ -139,6 +142,7 @@ internal sealed class PointerHold
             {
                 // A palm on the glass while the pen draws: not a press.
                 _silent[(int)source] = true;
+                _owed[(int)source] |= Bit(button);
                 Drop();
                 return;
             }
@@ -147,9 +151,17 @@ internal sealed class PointerHold
             steps.Add(new Step(StepKind.Move, 0, x, y));
         }
         _silent[(int)source] = false;
+        _owed[(int)source] &= ~Bit(button);
         if (source == InputTrace.Source.PenMouse)
         {
             _penUpSent = false;
+        }
+        if (_held != 0 && _heldBack)
+        {
+            // SDL has one shared position and a second button's press carries it (another source's, after a stray move):
+            // the owner's press goes out where the owner last was.
+            x = _ownerX;
+            y = _ownerY;
         }
         if (_held != 0 && (_held & Bit(button)) != 0)
         {
@@ -170,22 +182,26 @@ internal sealed class PointerHold
     }
 
     /// <summary>A release of <paramref name="button"/> by <paramref name="source"/> at a position in pixels.</summary>
-    internal void Up(InputTrace.Source source, byte button, float x, float y, List<Step> steps)
+    internal void Up(InputTrace.Source source, byte button, float x, float y, List<Step> steps, bool foreignWindow = false)
     {
         if (!IsPointerSource(source))
         {
             return;
         }
-        if (source == InputTrace.Source.PenMouse && _penUpSent)
+        if (source == InputTrace.Source.PenMouse && _penUpSent && button == 1)
         {
-            // The pen-up already ended this stroke.
+            // The pen-up already ended this stroke (its left button; a barrel button's release is its own).
             _penUpSent = false;
             Drop();
             return;
         }
-        if (_silent[(int)source])
+        if ((_owed[(int)source] & Bit(button)) != 0)
         {
-            _silent[(int)source] = false;
+            _owed[(int)source] &= ~Bit(button);
+            if (_owed[(int)source] == 0)
+            {
+                _silent[(int)source] = false;
+            }
             Drop();
             return;
         }
@@ -201,7 +217,8 @@ internal sealed class PointerHold
             Drop();
             return;
         }
-        var (rx, ry) = _heldBack ? (_ownerX, _ownerY) : (x, y);
+        // A release stamped with another window carries that window's coordinates: the owner's own position is the one.
+        var (rx, ry) = _heldBack || foreignWindow ? (_ownerX, _ownerY) : (x, y);
         _held &= ~Bit(button);
         _ownerX = rx;
         _ownerY = ry;
@@ -294,10 +311,7 @@ internal sealed class PointerHold
             }
             _penUpSent = true;
         }
-        else if (_silent[(int)InputTrace.Source.PenMouse])
-        {
-            _penUpSent = true;
-        }
+        // A pen silenced by a takeover keeps its owed left release: the mouse-up that follows is the one it drops.
         _silent[(int)InputTrace.Source.PenMouse] = false;
     }
 

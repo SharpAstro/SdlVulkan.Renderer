@@ -45,7 +45,7 @@ public class PointerHoldTests
         internal void Down(Src s, float x, float y, byte b = 1)
             => View.PointerDown(s, b, x, y, 1, InputModifier.None);
 
-        internal void Up(Src s, float x, float y, byte b = 1) => View.PointerUp(s, b, x, y);
+        internal void Up(Src s, float x, float y, byte b = 1, bool foreignWindow = false) => View.PointerUp(s, b, x, y, foreignWindow);
 
         internal void Move(Src s, float x, float y, uint buttons = 0)
             => View.PointerMotion(s, x, y, buttons, InputModifier.None);
@@ -170,6 +170,79 @@ public class PointerHoldTests
         r.Up(Src.Mouse, 13, 13);
         r.Take().ShouldBeEmpty();
         r.View.PressOwner.ShouldBe(Src.PenMouse);
+
+        // Both of its buttons were released for the pen, so each of its releases is dropped once, after the pen lifted too.
+        r.View.PointerPenUp();
+        r.Up(Src.PenMouse, 60, 60);
+        r.Take().ShouldBe([U(1, "60,60")]);
+        r.Up(Src.Mouse, 13, 13, 3);
+        r.Take().ShouldBeEmpty();
+        // Nothing is owed any more: a release of a press never seen goes out as it always did.
+        r.Up(Src.Mouse, 14, 14, 3);
+        r.Take().ShouldBe([U(3, "14,14")]);
+    }
+
+    [Fact]
+    public void APenWhoseHoldWasTakenOverIsSilentUntilItsLiftSoTheHostSeesOneRelease()
+    {
+        var r = new Rig();
+        r.Down(Src.PenMouse, 10, 10);
+        r.Down(Src.Mouse, 50, 50);
+        r.Up(Src.Mouse, 50, 50);
+        r.Take().ShouldBe([U(1, "10,10"), "M 50,50", D(1), U(1, "50,50")]);
+
+        // The pen is still on the glass: its motion is dropped, and so are its pen-up and the mouse-up SDL makes after it.
+        r.Move(Src.PenMouse, 12, 12);
+        r.View.PointerPenUp();
+        r.Up(Src.PenMouse, 12, 12);
+        r.Take().ShouldBeEmpty();
+        // Hover works again.
+        r.Move(Src.PenMouse, 13, 13);
+        r.Take().ShouldBe(["M 13,13"]);
+    }
+
+    [Fact]
+    public void APenEndedByAMouseMotionAfterFocusLostIsSilentUntilItsLift()
+    {
+        var r = new Rig();
+        r.Down(Src.PenMouse, 10, 10);
+        r.View.PointerFocusLost();
+        r.Move(Src.Mouse, 70, 70); // the hold is in doubt: this ends it
+        r.Take().ShouldBe([U(1, "10,10"), "M 70,70"]);
+
+        r.Move(Src.PenMouse, 12, 12);
+        r.View.PointerPenUp();
+        r.Up(Src.PenMouse, 12, 12);
+        r.Take().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ASecondButtonPressedAfterAStrayMoveGoesOutAtTheOwnersPosition()
+    {
+        var r = new Rig();
+        r.Down(Src.Mouse, 10, 10);
+        r.Move(Src.PenMouse, 90, 90); // dropped; SDL's one shared position is now 90,90
+        r.Take();
+
+        r.Down(Src.Mouse, 90, 90, 3);
+        r.Up(Src.Mouse, 90, 90, 1);
+        r.Up(Src.Mouse, 90, 90, 3);
+
+        r.Take().ShouldBe([D(3), U(1, "10,10"), U(3, "10,10")]);
+    }
+
+    [Fact]
+    public void ABarrelReleaseAfterAPenUpIsNotTakenForTheTrailingLeftRelease()
+    {
+        var r = new Rig();
+        r.Down(Src.PenMouse, 10, 10);
+        r.Down(Src.PenMouse, 10, 10, 2);
+        r.Take();
+
+        r.View.PointerPenUp();
+        r.Up(Src.PenMouse, 10, 10, 2);
+
+        r.Take().ShouldBe([U(1, "10,10"), U(2, "10,10")]);
     }
 
     [Fact]
@@ -327,20 +400,24 @@ public class PointerHoldTests
     }
 
     [Fact]
-    public void AReleaseStampedWithAnotherWindowGoesToTheViewThatHoldsTheSource()
+    public void AReleaseStampedWithAnotherWindowGoesToTheViewThatHoldsTheSourceAtItsOwnPosition()
     {
-        // The loop picks the view; the hold answers for its own source and no other.
         var holder = new Rig();
         var other = new Rig();
         holder.Down(Src.PenMouse, 10, 10);
-
-        holder.View.HoldsFor(Src.PenMouse).ShouldBeTrue();
-        holder.View.HoldsFor(Src.Mouse).ShouldBeFalse();
-        other.View.HoldsFor(Src.PenMouse).ShouldBeFalse();
-
+        holder.Move(Src.PenMouse, 20, 20, 0);
         holder.Take();
-        holder.Up(Src.PenMouse, 11, 11);
-        holder.Take().ShouldBe([U(1, "11,11")]);
+
+        // The choice the loop makes, on the real function: the event names the other window.
+        var views = new[] { other.View, holder.View };
+        var chosen = SdlEventLoop.ChooseReleaseView(other.View, views, v => v.HoldsFor(Src.PenMouse));
+        chosen.ShouldBeSameAs(holder.View);
+        SdlEventLoop.ChooseReleaseView(holder.View, views, v => v.HoldsFor(Src.PenMouse)).ShouldBeSameAs(holder.View);
+        SdlEventLoop.ChooseReleaseView(other.View, views, v => v.HoldsFor(Src.Mouse)).ShouldBeSameAs(other.View);
+
+        // The coordinates of that event are the other window's: the release goes out where the pen last was.
+        holder.Up(Src.PenMouse, 400, 400, 1, foreignWindow: true);
+        holder.Take().ShouldBe([U(1, "20,20")]);
         other.Take().ShouldBeEmpty();
     }
 

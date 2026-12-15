@@ -20,10 +20,14 @@ its `PointerDown`/`PointerUp`/`PointerMotion` entry points) decides, and its doc
   because SDL has one shared position and on Windows sends the pen's lift before the pen's motion.
 - A press by another source takes the hold over (the owner's buttons are released at its last position, then a move, then the
   press), so a lost release is cleared by the next press; a touch press while a pen holds is the palm and is ignored, and a source
-  whose press was ignored or whose buttons were released for another stays silent until its button is up.
-- No button is left stuck: a pen ends on SDL's pen-up and on leaving range (and a mouse-source release during a pen stroke is
+  whose press was ignored or whose buttons were released for another (a pen included) stays silent until each of those buttons is
+  up, and each of those releases is dropped once, so the host never sees a release twice.
+- The owner's second button, pressed after a stray move, goes out at the owner's own position, not the other source's.
+- No button is left stuck, on every platform (Android included, whose cancelled stroke sends only the pen leaving range): a pen
+  ends on SDL's pen-up and on leaving range (and a mouse-source release during a pen stroke is
   dropped, so a mouse resync cannot cut it short); a mouse or touch owner's motion that lacks a held button releases it; a press
-  of a held button releases it first; a release stamped with another window goes to the view that holds that source.
+  of a held button releases it first; a release stamped with another window goes to the view that holds that source, at the owner's own position (the event's
+  coordinates are relative to the other window).
 - Focus lost puts the hold in doubt rather than ending it (SDL's capture still delivers the release, and a tab torn off loses
   focus mid-drag): the owner's next motion with its button down clears the doubt, another source's first motion or press ends it.
 - `SDLVK_FRAME_LOG`'s input line gains "held back": the events the hold dropped, so a person with a pen can see the stray mouse
@@ -33,8 +37,8 @@ its `PointerDown`/`PointerUp`/`PointerMotion` entry points) decides, and its doc
 It did, and SDL 3.4.0 is why: it also reports a pen as a finger (touch id `PenTouchID`, finger id 1), and on Android and iOS a mouse
 as a finger of `MouseTouchID`, and `ActiveFingers` was keyed by the finger id alone. So a palm plus the pen was two fingers, a pinch
 began, and a host that drops mouse events at two (the PDF viewer) lost the stroke and its release. The finger rules now live on
-`SdlWindowView` (`FingerDown`/`FingerMotion`/`FingerUp`, with the touch id, finger id, pixel position and whether the device is
-direct), so tests run what the loop runs; the loop only reads the SDL event:
+`SdlWindowView` (`FingerDown`/`FingerMotion`/`FingerUp`, with the touch id, finger id and pixel position; motion also takes whether the
+device is direct), so tests run what the loop runs; the loop only reads the SDL event:
 
 - A finger of `PenTouchID` or `MouseTouchID` is not counted and takes no part in a pinch.
 - `EventType.FingerCanceled` is a finger up, in the dispatch and in `InputTrace`. It was not handled, so a palm the system rejected

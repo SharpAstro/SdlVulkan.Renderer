@@ -200,10 +200,10 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     }
 
     /// <summary>A real button release. Arms a frame when a handler took it, or a withheld leave it flushed.</summary>
-    internal void PointerUp(InputTrace.Source source, byte sdlButton, float x, float y)
+    internal void PointerUp(InputTrace.Source source, byte sdlButton, float x, float y, bool foreignWindow = false)
     {
         _steps.Clear();
-        _hold.Up(source, sdlButton, x, y, _steps);
+        _hold.Up(source, sdlButton, x, y, _steps, foreignWindow);
         FinishRelease(Apply(InputModifier.None, 1));
         EndPenGateIfReleased();
     }
@@ -661,7 +661,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     private static bool IsRealTouch(ulong touchId) => touchId != unchecked((ulong)SDL3.SDL.PenTouchID) && touchId != unchecked((ulong)SDL3.SDL.MouseTouchID);
 
     /// <summary>A finger landed (SDL FingerDown), at <paramref name="x"/>,<paramref name="y"/> in pixels.</summary>
-    internal void FingerDown(ulong touchId, long fingerId, float x, float y, bool direct)
+    internal void FingerDown(ulong touchId, long fingerId, float x, float y)
     {
         if (!IsRealTouch(touchId))
         {

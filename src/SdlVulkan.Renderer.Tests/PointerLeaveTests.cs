@@ -28,11 +28,9 @@ public class PointerLeaveTests
 
     private static bool Release(SdlWindowView v, byte b)
     {
-        var armed = false;
         v.NeedsRedraw = false;
         v.PointerUp(InputTrace.Source.Mouse, b, 1f, 1f);
-        armed = v.NeedsRedraw;
-        return armed;
+        return v.NeedsRedraw;
     }
 
     [Fact]
