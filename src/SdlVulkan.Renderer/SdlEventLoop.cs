@@ -1191,6 +1191,21 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 break;
 
 #if !ANDROID
+            case EventType.PenProximityOut:
+                // A pen leaving range sends no release when it was mid-stroke on some drivers: end its stroke (#236).
+                foreach (var vpp in _viewList)
+                {
+                    if (vpp.PressOwner == InputTrace.Source.PenMouse && vpp.ReleaseHeldButtons())
+                        vpp.NeedsRedraw = true;
+                }
+                break;
+
+            case EventType.WindowFocusLost:
+                // The release may go to another window: never leave a button held (#236).
+                if (TryView(evt.Window.WindowID, out var vfl) && vfl.ReleaseHeldButtons())
+                    vfl.NeedsRedraw = true;
+                break;
+
             case EventType.WindowFocusGained:
                 // Focus can come only to a window on screen: a sign that ends a trim whose show event went missing.
                 if (TryView(evt.Window.WindowID, out var vfg)
@@ -1278,9 +1293,12 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 if (TryView(evt.Button.WindowID, out var vmd))
                 {
                     var dScale = PointerScale(vmd);
-                    vmd.NoteButtonDown(evt.Button.Button);
-                    vmd.DispatchPointerDown(evt.Button.Button, evt.Button.X * dScale, evt.Button.Y * dScale, evt.Button.Clicks, GetModState().ToInputModifier);
-                    vmd.NeedsRedraw = true;
+                    // A press while another source holds a button is dropped (#236).
+                    if (vmd.NoteButtonDown(evt.Button.Button, InputTrace.MouseSource(evt.Button.Which, TouchMouseID, unchecked((uint)PenMouseID))))
+                    {
+                        vmd.DispatchPointerDown(evt.Button.Button, evt.Button.X * dScale, evt.Button.Y * dScale, evt.Button.Clicks, GetModState().ToInputModifier);
+                        vmd.NeedsRedraw = true;
+                    }
                 }
                 break;
 
@@ -1291,7 +1309,8 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     // Action<byte> signature drops them. The synthesized event keeps them, so
                     // position-dependent release logic (tap-vs-drag slop, tap-to-select) just works.
                     var uScale = PointerScale(vmu);
-                    vmu.NoteButtonUp(evt.Button.Button);
+                    if (!vmu.NoteButtonUp(evt.Button.Button, InputTrace.MouseSource(evt.Button.Which, TouchMouseID, unchecked((uint)PenMouseID))))
+                        break; // another source's release: the owner's stroke goes on (#236)
                     var upConsumed = vmu.DispatchPointerUp(evt.Button.Button, evt.Button.X * uScale, evt.Button.Y * uScale);
                     // A leave withheld while a button was held goes out after the release that clears the last one.
                     var leaveConsumed = vmu.FlushPendingLeave();
@@ -1319,6 +1338,15 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             case EventType.MouseMotion:
                 if (TryView(evt.Motion.WindowID, out var vmm))
                 {
+                    var mSource = InputTrace.MouseSource(evt.Motion.Which, TouchMouseID, unchecked((uint)PenMouseID));
+                    // The owner's release was lost (pen out of range, swallowed event): end the drag, never leave it held.
+                    if (vmm.OwnerReleaseLost(mSource, (uint)evt.Motion.State != 0))
+                    {
+                        if (vmm.ReleaseHeldButtons()) vmm.NeedsRedraw = true;
+                    }
+                    // While a button is held only the pressing pointer moves the pointer (#236).
+                    if (!vmm.AcceptMotion(mSource))
+                        break;
                     var mScale = PointerScale(vmm);
                     var newMx = evt.Motion.X * mScale;
                     var newMy = evt.Motion.Y * mScale;

@@ -7,6 +7,17 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 8.1
+
+**A held button belongs to the pointer that pressed it** (#236). SDL reports the mouse, a pen and a touchscreen as separate
+mouse ids that all drive one cursor, so a pen stroke with the mouse parked, or a resting palm synthesising touch-mouse
+events, got stray points mixed in. Now, while a button is held, `SdlWindowView` takes motion, presses and releases only from
+the source that pressed it (`PressOwner`); another source's events are dropped and never touch `MouseX`/`MouseY`. A second
+source never takes over a stroke, hover with nothing held is unchanged, and the owner is cleared with the last release. No
+button stays stuck: focus lost, the owning pen leaving range and an owner's motion that reports no button each release the
+held buttons as a `MouseUp` at the last position (and flush a withheld leave). `ActiveFingers`/pinch are independent of a pen
+(SDL raises no finger event for one): a pen plus one palm is one finger, so no pinch.
+
 ## 8.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20), on DIR.Lib's own move. Only the

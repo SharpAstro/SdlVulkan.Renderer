@@ -168,11 +168,89 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
 
     private static uint ButtonBit(byte sdlButton) => 1u << (sdlButton & 31);
 
-    /// <summary>Record a real button press (SDL path only).</summary>
-    internal void NoteButtonDown(byte sdlButton) => _heldButtons |= ButtonBit(sdlButton);
+    // ---------------------------------------------------------------------------------------------
+    // Press ownership (issue #236). While a button is held, only the pointer that pressed it moves the
+    // pointer. SDL reports a pen, a touchscreen and the mouse as separate mouse ids, but they all drive ONE
+    // cursor, so a pen stroke with the real mouse parked (or a resting palm synthesising touch-mouse events)
+    // used to get stray points from the other source mixed in. The rules:
+    //  - The first press, with nothing held, makes its source the owner. Motion from another source is
+    //    dropped while it is held; MouseX/MouseY are not touched by a dropped event.
+    //  - A press from another source while one is held is dropped (not held, not dispatched), and so is its
+    //    release; a second source never takes over a stroke. A second button of the OWNER is held as usual.
+    //  - Hover with nothing held is unchanged: every source moves the pointer.
+    //  - The owner is cleared when the last button is released. A release that never comes (pen out of range,
+    //    focus lost, a window event swallowed) is recovered by ReleaseHeldButtons, which the loop calls on
+    //    focus lost, pen proximity out of the owning pen, and a motion of the owner that reports no button.
+    // Fingers: SDL raises no finger event for a pen, so ActiveFingers/pinch are independent of a pen stroke:
+    // a pen plus one resting palm is one finger (no pinch); two palm contacts pinch whatever the pen does.
+    // Their touch-mouse synthesis is dropped by the owner rule above while the pen holds a button.
+    // ---------------------------------------------------------------------------------------------
 
-    /// <summary>Record a real button release (SDL path only).</summary>
-    internal void NoteButtonUp(byte sdlButton) => _heldButtons &= ~ButtonBit(sdlButton);
+    private InputTrace.Source _pressOwner;
+
+    /// <summary>The source that owns the held button(s), or null with nothing held.</summary>
+    internal InputTrace.Source? PressOwner => _heldButtons != 0 ? _pressOwner : null;
+
+    /// <summary>Record a real button press (SDL path only). Returns false when another source holds a button:
+    /// the press is dropped and must not be dispatched.</summary>
+    internal bool NoteButtonDown(byte sdlButton, InputTrace.Source source = InputTrace.Source.Mouse)
+    {
+        if (_heldButtons != 0 && _pressOwner != source)
+        {
+            return false;
+        }
+        if (_heldButtons == 0)
+        {
+            _pressOwner = source;
+        }
+        _heldButtons |= ButtonBit(sdlButton);
+        return true;
+    }
+
+    /// <summary>Record a real button release (SDL path only). Returns false when the release is another source's
+    /// than the owner's, or of a button not held: it is dropped and must not be dispatched.</summary>
+    internal bool NoteButtonUp(byte sdlButton, InputTrace.Source source = InputTrace.Source.Mouse)
+    {
+        if ((_heldButtons & ButtonBit(sdlButton)) == 0)
+        {
+            // Nothing held: a stray release (or a legacy caller) passes through as before.
+            return _heldButtons == 0;
+        }
+        if (_pressOwner != source)
+        {
+            return false;
+        }
+        _heldButtons &= ~ButtonBit(sdlButton);
+        return true;
+    }
+
+    /// <summary>Whether a motion from <paramref name="source"/> may move the pointer: always with nothing held,
+    /// else only the owner's. See <see cref="OwnerReleaseLost"/> for the lost-release recovery.</summary>
+    internal bool AcceptMotion(InputTrace.Source source) => _heldButtons == 0 || _pressOwner == source;
+
+    /// <summary>Whether the owner's motion reports no button although one is held: the release was lost.</summary>
+    internal bool OwnerReleaseLost(InputTrace.Source source, bool eventHasButtons)
+        => _heldButtons != 0 && _pressOwner == source && !eventHasButtons;
+
+    /// <summary>Releases every held button as a MouseUp at the last pointer position (so a consumer's drag ends),
+    /// clears the owner and flushes a withheld leave. Returns consumed. A no-op with nothing held.</summary>
+    internal bool ReleaseHeldButtons()
+    {
+        var consumed = false;
+        for (byte b = 1; b < 32 && _heldButtons != 0; b++)
+        {
+            if ((_heldButtons & ButtonBit(b)) == 0)
+            {
+                continue;
+            }
+            _heldButtons &= ~ButtonBit(b);
+            if (DispatchPointerUp(b, MouseX, MouseY))
+            {
+                consumed = true;
+            }
+        }
+        return FlushPendingLeave() || consumed;
+    }
 
     /// <summary>SDL's window mouse-leave. With no button held it goes out now as
     /// <see cref="InputEvent.PointerLeft"/> and returns what the handler returned; with one held it is withheld
