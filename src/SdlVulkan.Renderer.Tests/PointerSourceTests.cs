@@ -78,11 +78,12 @@ public class PointerSourceTests
     }
 
     [Theory]
-    [InlineData(Src.Mouse, "Mouse")]
-    [InlineData(Src.TouchMouse, "Touch")]
-    [InlineData(Src.PenMouse, "Pen")]
-    public void PressDragAndReleaseReadTheirOwnSource(Src s, string name)
+    [InlineData((int)Src.Mouse, "Mouse")]
+    [InlineData((int)Src.TouchMouse, "Touch")]
+    [InlineData((int)Src.PenMouse, "Pen")]
+    public void PressDragAndReleaseReadTheirOwnSource(int source, string name)
     {
+        var s = (Src)source;
         var r = new Rig();
         r.Move(s, 5, 5);
         r.Down(s, 5, 5);
@@ -137,10 +138,11 @@ public class PointerSourceTests
     }
 
     [Theory]
-    [InlineData(Src.Mouse, "Mouse")]
-    [InlineData(Src.TouchMouse, "Touch")]
-    public void ALostReleaseIsReleasedAsItsOwnerThenTheMotionHovers(Src s, string name)
+    [InlineData((int)Src.Mouse, "Mouse")]
+    [InlineData((int)Src.TouchMouse, "Touch")]
+    public void ALostReleaseIsReleasedAsItsOwnerThenTheMotionHovers(int source, string name)
     {
+        var s = (Src)source;
         var r = new Rig();
         r.Down(s, 1, 1);
         r.Take();
