@@ -30,13 +30,18 @@ runs:
     shell: bash
     run: |
       set -euo pipefail
-      # The runner image version is part of the key, and that is load-bearing: --download-only
-      # fetches only what the image LACKS, so a set of .debs is valid for the image that produced
-      # it and no other. Without this, a new runner image silently restores a set whose implicit
-      # dependencies are gone, and dpkg fails in a way that reads like a broken package list.
+      # The packages the image already has are part of the key, and that is load-bearing:
+      # --download-only fetches only what the image LACKS, so a set of .debs is valid for an image
+      # with those packages and no other. Restored elsewhere, its implicit dependencies are gone and
+      # dpkg fails in a way that reads like a broken package list.
+      # ImageVersion is not enough to tell two images apart: on 2026-12-15 an Azure and an AWS runner
+      # both said 20261129.15.1, and the set the first one installed failed on the second, which
+      # lacked libjson-glib-1.0-0. So the key asks dpkg instead of the image's name.
       # The package hash means editing `packages` re-keys the cache on its own.
       hash=$(printf '%s' '${{ inputs.packages }}' | tr ' ' '\n' | sort | sha256sum | cut -c1-16)
-      echo "key=apt-${{ inputs.cache-name }}-${ImageOS:-unknown}-${ImageVersion:-unknown}-${hash}" >> "$GITHUB_OUTPUT"
+      installed=$(dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Architecture} ${Version}\n' | LC_ALL=C sort | sha256sum | cut -c1-16)
+      echo "Image ${ImageOS:-unknown} ${ImageVersion:-unknown}, installed packages ${installed}"
+      echo "key=apt-${{ inputs.cache-name }}-${ImageOS:-unknown}-${installed}-${hash}" >> "$GITHUB_OUTPUT"
 
   - uses: actions/cache@v6
     with:
@@ -67,10 +72,25 @@ runs:
         done
       }
 
+      # A dpkg -i that fails leaves packages unpacked but not configured, and from then on every
+      # apt-get install stops with "Unmet dependencies", however often it is retried. Finish what can
+      # be configured, then let apt fetch what is missing. Needs fresh package lists; does nothing
+      # when dpkg has no unfinished package.
+      repair_dpkg() {
+        local unfinished
+        unfinished=$(sudo dpkg --audit) || true
+        [ -n "$unfinished" ] || return 0
+        echo "Repairing the packages a failed dpkg -i left unfinished."
+        # Fails while a dependency is still missing, which is what the next line fixes.
+        sudo dpkg --configure -a || true
+        retry 600 apt-get $apt_opts install -f -y
+      }
+
       download_and_install() {
         rm -rf "$archives"
         mkdir -p "$archives/partial"
         retry 300 apt-get $apt_opts update || return 1
+        repair_dpkg || return 1
         retry 600 apt-get $apt_opts install -y --download-only \
           -o Dir::Cache::archives="$archives" $pkgs || return 1
         # actions/cache tars this as the runner user, so hand the root-owned downloads back.
@@ -85,7 +105,8 @@ runs:
         # dpkg refusing a freshly-downloaded set means the set is incomplete, not stale. Let apt
         # resolve it the ordinary way — the network is known good at this point, we just used it.
         echo "::warning::dpkg could not install the downloaded set; falling back to a plain apt-get install"
-        sudo apt-get $apt_opts install -y $pkgs
+        repair_dpkg || return 1
+        retry 600 apt-get $apt_opts install -y $pkgs
       }
 
       if ls "$archives"/*.deb >/dev/null 2>&1; then
@@ -93,8 +114,8 @@ runs:
         if sudo dpkg -i "$archives"/*.deb; then
           exit 0
         fi
-        # A restored set that dpkg rejects is a stale cache — an image change the key did not
-        # catch, or a partial upload. Discard it and take the slow path.
+        # The key matches the installed packages, so a set that dpkg rejects is damaged (a partial
+        # upload, say). Discard it and take the slow path, which repairs dpkg first.
         echo "::warning::the cached .deb set did not satisfy this image; re-downloading"
       else
         echo "No cached .deb files; downloading."
