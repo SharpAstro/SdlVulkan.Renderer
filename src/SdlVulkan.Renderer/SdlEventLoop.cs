@@ -1035,13 +1035,22 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     private SdlWindowView? ViewForRelease(uint windowId, InputTrace.Source source)
     {
         TryView(windowId, out var named);
-        if (named is not null && named.HoldsFor(source))
+        return ChooseReleaseView(named, _viewList, v => v.HoldsFor(source));
+    }
+
+    /// <summary>
+    /// The view a release goes to: the named one when it holds, else the first that holds, else the named one. Pure, so a test
+    /// reaches it with made-up views; a result that is not <paramref name="named"/> is a release stamped with another window.
+    /// </summary>
+    internal static T? ChooseReleaseView<T>(T? named, IEnumerable<T> views, Func<T, bool> holds) where T : class
+    {
+        if (named is not null && holds(named))
         {
             return named;
         }
-        foreach (var holder in _viewList)
+        foreach (var holder in views)
         {
-            if (holder.HoldsFor(source))
+            if (holds(holder))
             {
                 return holder;
             }
@@ -1216,7 +1225,6 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     vlf.Window.ApplyMaximizable();
                 break;
 
-#if !ANDROID
             case EventType.PenUp:
                 // SDL pushes the pen-up just before the mouse-up it makes, and a mouse resync can swallow that one (#236).
                 if (ViewForRelease(evt.PTouch.WindowID, InputTrace.Source.PenMouse) is { } vpu)
@@ -1244,6 +1252,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 }
                 break;
 
+#if !ANDROID
             case EventType.WindowFocusGained:
                 // Focus can come only to a window on screen: a sign that ends a trim whose show event went missing.
                 if (TryView(evt.Window.WindowID, out var vfg)
@@ -1345,7 +1354,9 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 if (ViewForRelease(evt.Button.WindowID, uSource) is { } vmu)
                 {
                     var uScale = PointerScale(vmu);
-                    vmu.PointerUp(uSource, evt.Button.Button, evt.Button.X * uScale, evt.Button.Y * uScale);
+                    // The event's x and y are relative to the window it names: when another window holds, they are not its.
+                    var foreign = !TryView(evt.Button.WindowID, out var namedView) || !ReferenceEquals(namedView, vmu);
+                    vmu.PointerUp(uSource, evt.Button.Button, evt.Button.X * uScale, evt.Button.Y * uScale, foreign);
                     CountHeldBack(vmu);
                 }
                 break;
@@ -1405,8 +1416,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                         vf.FingerUp(touchId, fid);
                         break;
                     case EventType.FingerDown:
-                        vf.FingerDown(touchId, fid, tfe.X * vf.Renderer.Width, tfe.Y * vf.Renderer.Height,
-                            GetTouchDeviceType(tfe.TouchID) == TouchDeviceType.Direct);
+                        vf.FingerDown(touchId, fid, tfe.X * vf.Renderer.Width, tfe.Y * vf.Renderer.Height);
                         break;
                     default:
                         vf.FingerMotion(touchId, fid, tfe.X * vf.Renderer.Width, tfe.Y * vf.Renderer.Height,
