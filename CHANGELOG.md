@@ -7,6 +7,22 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 8.2
+
+**Tell the host which pointer pressed** (#238). New public enum `PointerSource` (`Mouse`, `Touch`, `Pen`) and
+`SdlWindowView.CurrentPointerSource` (also on `SdlEventLoop`): read it inside `OnMouseDown`, `OnMouseMove`, `OnMouseUp` and
+`OnPointerInput`. The releases and moves `PointerHold` makes itself belong to the source whose button they end (a takeover's
+old owner), and the move and press after a takeover to the new source; a wheel tick reads the source of its mouse id. It is null
+outside a dispatch (also after a handler threw) and during `PointerLeft` and the pinch callbacks.
+
+`SdlWindowView.PenSeen` and `OnPenSeen` (also on `SdlEventLoop`) tell a host once, before the first pen press is dispatched,
+that a pen exists: from the pen coming into range, a pen motion or a pen press, never from a mouse or touch. A pen belongs to
+the machine, so every open window is told, and a window opened later starts with `PenSeen` true and gets no callback.
+
+Purely additive: no callback, public signature or DIR.Lib record changed, and a host that sets neither sees the same events and
+redraws as before.
+
+
 ## 8.1
 
 **A press belongs to the pointer that made it** (#236). SDL reports the mouse, a pen and a touchscreen as separate mouse ids that

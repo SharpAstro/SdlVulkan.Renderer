@@ -66,6 +66,25 @@ By default the app lets the display sleep (SDL's own default would hold it on wh
 
 **Tell the OS who the app is.** Every creator (`SdlVulkanApp.Create`, `SdlVulkanWindow.Create`, `CreateTransparent`) takes an optional `SdlAppMetadata` (name, version, reverse-DNS identifier such as `com.sharpastro.tianwen`, optional creator and url) and hands it to `SDL_SetAppMetadata` before `SDL_Init`. The taskbar groups the app's windows by it, Wayland and X11 take it as `app_id` / `WM_CLASS`, and the macOS menu and a power-inhibit reason show it. Pass nothing and the entry assembly's name and version are used (under NativeAOT there may be no entry assembly, so pass `appMetadata` explicitly there): `SdlVulkanApp.Create(appMetadata: new("TianWen", "1.4.2", "com.sharpastro.tianwen"))`.
 
+## Which pointer pressed
+
+SDL drives a mouse, a touchscreen and a pen through one cursor. Inside `OnMouseDown`, `OnMouseMove`, `OnMouseUp` and
+`OnPointerInput`, `view.CurrentPointerSource` (a `PointerSource`: `Mouse`, `Touch` or `Pen`) says which one the event is for;
+it is null outside a dispatch and during `PointerLeft` and the pinch callbacks.
+
+```csharp
+view.OnPointerInput = evt =>
+{
+    if (evt is InputEvent.MouseDown && view.CurrentPointerSource == PointerSource.Pen) { /* ink */ }
+    return false;
+};
+view.OnPenSeen = () => ShowPenToolbar(); // once, before the first pen press is dispatched
+```
+
+`OnPenSeen` fires from a pen coming into range, moving or pressing, for every open window. A window opened after a pen was
+seen has `PenSeen` true already and gets no call.
+
+
 ## Headless / offscreen rendering
 
 `VulkanContext.CreateOffscreen` builds a context that renders to a single `VkImage` instead of a swapchain. No `VkSurfaceKHR`, no SDL window, no `VK_KHR_swapchain` device extension requested — useful for tests, thumbnail / raster workers, CI without a display server, and server-side rendering.
