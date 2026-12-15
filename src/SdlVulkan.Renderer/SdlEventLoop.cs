@@ -133,12 +133,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     {
         var view = new SdlWindowView(window, renderer);
         _views[window.WindowId] = view;
-        // A pen belongs to the machine: a window opened after one was seen knows it, with no callback (OnPenSeen).
-        if (_viewList.Exists(v => v.PenSeen))
-        {
-            view.MarkPenSeenQuietly();
-        }
-        _viewList.Add(view);
+        AddToViewList(_viewList, view);
         // The facts as they are now, so the first frame's composite is current. Read once here and then only when SDL
         // says they changed (RefreshHdrDisplay): an SDR app's frame loop does no HDR work.
         RefreshHdrDisplay(view);
@@ -1060,12 +1055,40 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     /// A pen belongs to the machine, not to a window (SDL's event names window 0 when none has pen focus): tell every view.
     /// Pure, so a test reaches it with made-up views.
     /// </summary>
-    internal static void NotePenSeenOn(IEnumerable<SdlWindowView> views)
+    internal static void NotePenSeenOn(List<SdlWindowView> views)
     {
-        foreach (var v in views)
+        // A handler may open or close a window, which changes the list: tell a snapshot, taken only when some view
+        // has not seen the pen yet (pen motion allocates nothing). A view a handler removed is not told; one it added is not either.
+        if (!views.Exists(static v => !v.PenSeen))
         {
-            v.NotePenSeen();
+            return;
         }
+
+        foreach (var v in views.ToArray())
+        {
+            if (views.Contains(v))
+            {
+                v.NotePenSeen();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds a view to the loop's list. A pen belongs to the machine: a window opened after one was seen knows it, with no
+    /// callback (<see cref="SdlWindowView.OnPenSeen"/>). Pure, so a test reaches it with made-up views.
+    /// </summary>
+    internal static void AddToViewList(List<SdlWindowView> views, SdlWindowView view)
+    {
+        if (views.Exists(static v => v.PenSeen))
+        {
+            view.MarkPenSeenQuietly();
+        }
+
+        views.Add(view);
+    }
+
+    /// <summary>Tells every open view a pen exists (the inspector's pen source does, as a real pen does).</summary>
+    internal void NotePenSeen() => NotePenSeenOn(_viewList);
     }
 
     /// <summary>

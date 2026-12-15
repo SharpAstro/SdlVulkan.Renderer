@@ -119,17 +119,26 @@ public class InspectorPointerSourceTests
     public void PressHold_PressAndReleaseFramesLaterCarryTheSource(string? source, PointerSource expected)
     {
         var r = new Rig();
+        var now = 1000L;
+        r.Inspector.NowMs = () => now;
         using var doc = JsonDocument.Parse(WithSource("\"x\":5,\"y\":6,\"seconds\":1", source));
-        var op = r.Inspector.Begin("pressHold", doc.RootElement);
-        op.ShouldBeOfType<DebugInspector.HoldOperation>();
+        var op = r.Inspector.Begin("pressHold", doc.RootElement).ShouldNotBeNull();
         r.Seen.ShouldContain("D:" + expected);
         r.Seen.ShouldNotContain("U:" + expected);
-        ShouldAllBe(r.Seen, expected, "M", "D");
+        op.Advance().ShouldBeNull();
+        now += 999;
+        op.Advance().ShouldBeNull();
+        r.Seen.ShouldNotContain("U:" + expected);
+        now += 1;
+        op.Advance().ShouldBe("\"held 1000ms\"");
+        ShouldAllBe(r.Seen, expected, "M", "D", "U");
     }
 
     [Theory]
-    [MemberData(nameof(Sources))]
-    public void HoldOperation_ReleasesAsTheSourceOnceTheTimeIsUp(string? source, PointerSource expected)
+    [InlineData(PointerSource.Mouse)]
+    [InlineData(PointerSource.Touch)]
+    [InlineData(PointerSource.Pen)]
+    public void HoldOperation_ReleasesAsTheSourceOnceTheTimeIsUp(PointerSource expected)
     {
         var r = new Rig();
         var now = 1000L;
@@ -141,7 +150,6 @@ public class InspectorPointerSourceTests
         now += 1;
         op.Advance().ShouldBe("\"held 500ms\"");
         r.Seen.ShouldBe([$"U:{expected}"]);
-        _ = source;
     }
 
     [Fact]
