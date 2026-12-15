@@ -100,6 +100,7 @@ public class PenSeenTests
         var v = new SdlWindowView(
             (SdlVulkanWindow)RuntimeHelpers.GetUninitializedObject(typeof(SdlVulkanWindow)),
             (VkRenderer)RuntimeHelpers.GetUninitializedObject(typeof(VkRenderer)));
+        v.NeedsRedraw = false; // a new view owes its first frame
         v.NotePenSeen();
         v.PenSeen.ShouldBeTrue();
         v.NeedsRedraw.ShouldBeFalse();
