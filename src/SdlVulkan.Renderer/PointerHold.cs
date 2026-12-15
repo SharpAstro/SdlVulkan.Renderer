@@ -45,6 +45,10 @@ namespace SdlVulkan.Renderer;
 /// window (a tab torn off) loses focus in the middle. It puts the hold in doubt: the owner's next motion with its button still
 /// down (for a pen, any motion) clears the doubt; before that, the first motion or press of another source, touch against a pen
 /// included, ends the hold with its releases and then goes out.</item>
+/// <item>Every <see cref="Step"/> carries the source it is dispatched for, which the host reads as
+/// <see cref="SdlWindowView.CurrentPointerSource"/>: a release belongs to the owner whose button it ends (a takeover's, a lost
+/// release's, a pen-up's and a pen leaving range's included), and the move and press that follow a takeover belong to the
+/// source that took over. The decisions above do not depend on it.</item>
 /// </list>
 /// </remarks>
 internal sealed class PointerHold
@@ -60,8 +64,9 @@ internal sealed class PointerHold
         Up,
     }
 
-    /// <summary>One pointer event to dispatch, with the SDL button byte (0 for a move) and the position in pixels.</summary>
-    internal readonly record struct Step(StepKind Kind, byte Button, float X, float Y);
+    /// <summary>One pointer event to dispatch, with the SDL button byte (0 for a move), the position in pixels and the source it is
+    /// dispatched for (see the last rule in the type's remarks).</summary>
+    internal readonly record struct Step(StepKind Kind, byte Button, float X, float Y, InputTrace.Source Source);
 
     private const int SourceCount = 3;
 
@@ -110,7 +115,7 @@ internal sealed class PointerHold
             if ((_held & Bit(b)) != 0)
             {
                 _held &= ~Bit(b);
-                steps.Add(new Step(StepKind.Up, b, _ownerX, _ownerY));
+                steps.Add(new Step(StepKind.Up, b, _ownerX, _ownerY, _owner));
             }
         }
         _heldBack = false;
@@ -148,7 +153,7 @@ internal sealed class PointerHold
             }
             // The next press takes the hold over: the old owner's buttons end where the old owner last was.
             EndHold(steps);
-            steps.Add(new Step(StepKind.Move, 0, x, y));
+            steps.Add(new Step(StepKind.Move, 0, x, y, source));
         }
         _silent[(int)source] = false;
         _owed[(int)source] &= ~Bit(button);
@@ -167,7 +172,7 @@ internal sealed class PointerHold
         if (_held != 0 && (_held & Bit(button)) != 0)
         {
             // A press of a button already held: its release was lost.
-            steps.Add(new Step(StepKind.Up, button, _ownerX, _ownerY));
+            steps.Add(new Step(StepKind.Up, button, _ownerX, _ownerY, source));
             _held &= ~Bit(button);
         }
         if (_held == 0)
@@ -180,7 +185,7 @@ internal sealed class PointerHold
         _ownerY = y;
         // SDL's position stays the other source's until the owner moves, so the releases that follow use the owner's too.
         _heldBack = stillForeign;
-        steps.Add(new Step(StepKind.Down, button, x, y));
+        steps.Add(new Step(StepKind.Down, button, x, y, source));
     }
 
     /// <summary>A release of <paramref name="button"/> by <paramref name="source"/> at a position in pixels.</summary>
@@ -210,7 +215,7 @@ internal sealed class PointerHold
         if (_held == 0)
         {
             // A release whose press the view never saw: it goes out as it always did.
-            steps.Add(new Step(StepKind.Up, button, x, y));
+            steps.Add(new Step(StepKind.Up, button, x, y, source));
             return;
         }
         if (_owner != source || (_held & Bit(button)) == 0)
@@ -230,7 +235,7 @@ internal sealed class PointerHold
         {
             _doubt = false;
         }
-        steps.Add(new Step(StepKind.Up, button, rx, ry));
+        steps.Add(new Step(StepKind.Up, button, rx, ry, source));
     }
 
     /// <summary>
@@ -263,7 +268,7 @@ internal sealed class PointerHold
 
         if (_held == 0)
         {
-            steps.Add(new Step(StepKind.Move, 0, x, y));
+            steps.Add(new Step(StepKind.Move, 0, x, y, source));
             return;
         }
 
@@ -273,7 +278,7 @@ internal sealed class PointerHold
             {
                 // The release was never seen and someone else moves: the hold is over.
                 EndHold(steps);
-                steps.Add(new Step(StepKind.Move, 0, x, y));
+                steps.Add(new Step(StepKind.Move, 0, x, y, source));
                 return;
             }
             _heldBack = true;
@@ -288,7 +293,7 @@ internal sealed class PointerHold
                 if ((_held & Bit(b)) != 0 && (buttons & (1u << (b - 1))) == 0)
                 {
                     _held &= ~Bit(b);
-                    steps.Add(new Step(StepKind.Up, b, _ownerX, _ownerY));
+                    steps.Add(new Step(StepKind.Up, b, _ownerX, _ownerY, source));
                 }
             }
         }
@@ -296,7 +301,7 @@ internal sealed class PointerHold
         _ownerX = x;
         _ownerY = y;
         _heldBack = false;
-        steps.Add(new Step(StepKind.Move, 0, x, y));
+        steps.Add(new Step(StepKind.Move, 0, x, y, source));
     }
 
     /// <summary>SDL's pen-up: the pen's left button ends, wherever SDL's position is, and the mouse-up that follows is dropped.</summary>
@@ -306,7 +311,7 @@ internal sealed class PointerHold
         if (penHolds && (_held & Bit(1)) != 0)
         {
             _held &= ~Bit(1);
-            steps.Add(new Step(StepKind.Up, 1, _ownerX, _ownerY));
+            steps.Add(new Step(StepKind.Up, 1, _ownerX, _ownerY, InputTrace.Source.PenMouse));
             if (_held == 0)
             {
                 _heldBack = false;
