@@ -29,8 +29,23 @@ its `PointerDown`/`PointerUp`/`PointerMotion` entry points) decides, and its doc
 - `SDLVK_FRAME_LOG`'s input line gains "held back": the events the hold dropped, so a person with a pen can see the stray mouse
   events are the ones removed (`InputTrace.Summary.HeldBack`).
 
-`ActiveFingers`/pinch are independent of a pen (SDL raises no finger event for one). `DebugInspector` still calls the
-`DispatchPointer*` methods directly and stays outside the hold.
+**A pen is not a finger** (#236, its last point). The issue asked whether a palm resting beside a drawing pen counts as a finger.
+It did, and SDL 3.4.0 is why: it also reports a pen as a finger (touch id `PenTouchID`, finger id 1), and on Android and iOS a mouse
+as a finger of `MouseTouchID`, and `ActiveFingers` was keyed by the finger id alone. So a palm plus the pen was two fingers, a pinch
+began, and a host that drops mouse events at two (the PDF viewer) lost the stroke and its release. The finger rules now live on
+`SdlWindowView` (`FingerDown`/`FingerMotion`/`FingerUp`, with the touch id, finger id, pixel position and whether the device is
+direct), so tests run what the loop runs; the loop only reads the SDL event:
+
+- A finger of `PenTouchID` or `MouseTouchID` is not counted and takes no part in a pinch.
+- `EventType.FingerCanceled` is a finger up, in the dispatch and in `InputTrace`. It was not handled, so a palm the system rejected
+  stayed in the count for good and every later touch counted as two.
+- While a pen holds a press, `ActiveFingerCount` reads 0 and no pinch is dispatched. A pen press that lands during a pinch sends
+  `OnPinchEnd` once, with the count already 0 before anything the press sends (the takeover's touch release included). It stays 0
+  until the pen's release has been dispatched.
+- Fingers that lift during the pen's hold send no `OnPinchEnd` (a host clears its drag on it, which would end the stroke). Fingers
+  still resting when the pen lifts count again but do not pinch from the old distance: a finger must land anew.
+
+`DebugInspector` still calls the `DispatchPointer*` methods directly and stays outside the hold.
 
 ## 8.0
 

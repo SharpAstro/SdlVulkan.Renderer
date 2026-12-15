@@ -1067,6 +1067,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             case EventType.FingerDown:
             case EventType.FingerMotion:
             case EventType.FingerUp:
+            case EventType.FingerCanceled:
                 source = InputTrace.Source.Finger;
                 break;
             case EventType.MouseWheel:
@@ -1385,6 +1386,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             case EventType.FingerDown:
             case EventType.FingerUp:
             case EventType.FingerMotion:
+            case EventType.FingerCanceled:
             {
                 // SDL3-CS Event union doesn't expose a TouchFingerEvent field directly.
                 // Reinterpret the raw event as TouchFingerEvent via Unsafe.As.
@@ -1392,54 +1394,24 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 if (!TryView(tfe.WindowID, out var vf))
                     break;
                 var fid = (long)tfe.FingerID;
+                var touchId = (ulong)tfe.TouchID;
 
-                if ((EventType)evt.Type == EventType.FingerUp)
+                // The finger rules (a pen or a mouse is no finger, a pen's hold silences a palm, pinch maths) are on
+                // SdlWindowView so the tests run what the loop runs; the loop only reads the event.
+                switch ((EventType)evt.Type)
                 {
-                    var wasPinching = vf.ActiveFingers.Count >= 2;
-                    vf.ActiveFingers.Remove(fid);
-                    if (wasPinching && vf.ActiveFingers.Count < 2)
-                        vf.OnPinchEnd?.Invoke();
-                    break;
-                }
-
-                var fx = tfe.X * vf.Renderer.Width;
-                var fy = tfe.Y * vf.Renderer.Height;
-                vf.ActiveFingers[fid] = (fx, fy);
-
-                if ((EventType)evt.Type == EventType.FingerDown && vf.ActiveFingers.Count == 2)
-                    vf.PinchRefDist = GetFingerDistance(vf);
-
-                if (vf.ActiveFingers.Count >= 2 && vf.PinchRefDist > 1f
-                    && (EventType)evt.Type == EventType.FingerMotion)
-                {
-                    var dist = GetFingerDistance(vf);
-                    // The factor for THIS dispatch, not the cumulative one since the pinch began: the
-                    // reference is re-based to `dist` at the end of this block, so each scale is measured
-                    // against the previous dispatch and a consumer multiplies it onto its current zoom.
-                    var scale = dist / vf.PinchRefDist;
-
-                    // Classify the touch device so consumers can anchor sensibly. A DIRECT device
-                    // (touchscreen) reports coordinates relative to the window, so the finger midpoint
-                    // is a real on-screen point -- anchor zoom there. An INDIRECT device (laptop
-                    // trackpad) reports touchpad-relative coordinates that don't map to the screen, so
-                    // the midpoint is meaningless; report the mouse cursor instead (what every other
-                    // app does) and tag it Touchpad so consumers can choose to centre.
-                    float cx, cy;
-                    PinchSource source;
-                    if (GetTouchDeviceType(tfe.TouchID) == TouchDeviceType.Direct)
-                    {
-                        (cx, cy) = GetFingerCenter(vf);
-                        source = PinchSource.Touchscreen;
-                    }
-                    else
-                    {
-                        cx = vf.MouseX;
-                        cy = vf.MouseY;
-                        source = PinchSource.Touchpad;
-                    }
-                    vf.OnPinch?.Invoke(scale, cx, cy, source);
-                    vf.PinchRefDist = dist; // re-base: this is what makes the next scale per-event
-                    vf.NeedsRedraw = true;
+                    case EventType.FingerUp:
+                    case EventType.FingerCanceled:
+                        vf.FingerUp(touchId, fid);
+                        break;
+                    case EventType.FingerDown:
+                        vf.FingerDown(touchId, fid, tfe.X * vf.Renderer.Width, tfe.Y * vf.Renderer.Height,
+                            GetTouchDeviceType(tfe.TouchID) == TouchDeviceType.Direct);
+                        break;
+                    default:
+                        vf.FingerMotion(touchId, fid, tfe.X * vf.Renderer.Width, tfe.Y * vf.Renderer.Height,
+                            GetTouchDeviceType(tfe.TouchID) == TouchDeviceType.Direct);
+                        break;
                 }
                 break;
             }
@@ -1507,25 +1479,5 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     SdlFileDialogs.TryDeliver(evt);
                 break;
         }
-    }
-
-    private static float GetFingerDistance(SdlWindowView v)
-    {
-        if (v.ActiveFingers.Count < 2) return 0f;
-        using var e = v.ActiveFingers.Values.GetEnumerator();
-        e.MoveNext(); var a = e.Current;
-        e.MoveNext(); var b = e.Current;
-        var dx = b.X - a.X;
-        var dy = b.Y - a.Y;
-        return MathF.Sqrt(dx * dx + dy * dy);
-    }
-
-    private static (float cx, float cy) GetFingerCenter(SdlWindowView v)
-    {
-        if (v.ActiveFingers.Count < 2) return (v.MouseX, v.MouseY);
-        using var e = v.ActiveFingers.Values.GetEnumerator();
-        e.MoveNext(); var a = e.Current;
-        e.MoveNext(); var b = e.Current;
-        return ((a.X + b.X) * 0.5f, (a.Y + b.Y) * 0.5f);
     }
 }
