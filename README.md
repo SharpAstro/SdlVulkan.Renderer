@@ -517,6 +517,7 @@ MCP error whose text is the server's message, not "An error occurred invoking ..
 var client = await InspectorClient.ConnectAsync(pid, token);
 await client.ResizeAsync(900, 700);
 await client.ClickAsync(120, 40);
+await client.ClickAsync(120, 40, "None", 1, "pen");  // as a pen: the host reads CurrentPointerSource, OnPenSeen fires
 await client.PressKeyAsync("Enter", "Ctrl");
 var shot = await client.ScreenshotAsync();          // shot.Rgba, shot.Width, shot.Height, shot.Png
 var stats = await client.FrameStatsAsync();         // stats.AvgFrameMs

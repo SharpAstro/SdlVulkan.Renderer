@@ -246,6 +246,52 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         return mod;
     }
 
+    /// <summary>
+    /// The pointer a pointer verb presses as (issue #238), read from the wire parameter <c>source</c>: absent or blank is
+    /// <see cref="PointerSource.Mouse"/>; <c>mouse</c>, <c>touch</c> (or <c>finger</c>) and <c>pen</c> in any case. Anything else,
+    /// a non-string included, throws, as <see cref="ResolveModifier"/> does: a mistyped source quietly sent as mouse would test
+    /// the wrong path and look like a pass.
+    /// </summary>
+    /// <remarks>
+    /// The inspector stays outside <c>PointerHold</c> and raises no finger: a touch source only sets
+    /// <see cref="SdlWindowView.CurrentPointerSource"/> on the events it dispatches, and
+    /// <see cref="SdlWindowView.ActiveFingerCount"/> stays 0. A pen source also notes the pen seen first, through
+    /// <see cref="SdlEventLoop.NotePenSeenOn"/> as a real pen does, so <see cref="SdlWindowView.OnPenSeen"/> fires once before the press.
+    /// </remarks>
+    internal static PointerSource ResolveSource(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("source", out var v)
+            || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return PointerSource.Mouse;
+        }
+
+        const string accepted = "Accepted: mouse, touch (or finger), pen, in any case. Omit the field for mouse.";
+        if (v.ValueKind != JsonValueKind.String)
+        {
+            throw new ArgumentException($"unknown pointer source {v.GetRawText()}. {accepted}");
+        }
+
+        var raw = v.GetString();
+        if (string.IsNullOrWhiteSpace(raw)) return PointerSource.Mouse;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "mouse" => PointerSource.Mouse,
+            "touch" or "finger" => PointerSource.Touch,
+            "pen" => PointerSource.Pen,
+            _ => throw new ArgumentException($"unknown pointer source '{raw}'. {accepted}"),
+        };
+    }
+
+    /// <summary>A pen source tells the host a pen exists, once, before its first press, by the path a real pen takes.</summary>
+    private void NoteSource(PointerSource source)
+    {
+        if (source == PointerSource.Pen)
+        {
+            SdlEventLoop.NotePenSeenOn([_view]);
+        }
+    }
+
     // ---------------- UDP multicast discovery responder (background thread) ----------------
 
     // ---------------- The verbs ----------------
@@ -268,14 +314,14 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
 #if DEBUG
         "gpuFault" => ExecuteGpuFault(p),
 #endif
-        "click" => ExecuteClickAt(Coord(p, "x"), Coord(p, "y"), Mods(p), Clicks(p)),
-        "clickLabel" => ExecuteClickLabel(RequiredString(p, "label"), Clicks(p)),
+        "click" => ExecuteClickAt(Coord(p, "x"), Coord(p, "y"), Mods(p), Clicks(p), ResolveSource(p)),
+        "clickLabel" => ExecuteClickLabel(RequiredString(p, "label"), Clicks(p), ResolveSource(p)),
         "key" => ExecuteKey(ResolveInputKey(RequiredString(p, "key")), Mods(p)),
         // "text" is the name the batch contract advertises; "s" is what the direct verb has always sent.
         "text" => ExecuteText(RequiredString(p, "text", "s")),
         "scroll" => ExecuteScroll(Coord(p, "x"), Coord(p, "y"), Coord(p, "scrollY"), Mods(p)),
-        "drag" => ExecuteDrag(Coord(p, "x1"), Coord(p, "y1"), Coord(p, "x2"), Coord(p, "y2"), Mods(p), DragSteps(p)),
-        "move" => ExecuteMove(Coord(p, "x1"), Coord(p, "y1"), Coord(p, "x2"), Coord(p, "y2"), DragSteps(p), Mods(p)),
+        "drag" => ExecuteDrag(Coord(p, "x1"), Coord(p, "y1"), Coord(p, "x2"), Coord(p, "y2"), Mods(p), DragSteps(p), ResolveSource(p)),
+        "move" => ExecuteMove(Coord(p, "x1"), Coord(p, "y1"), Coord(p, "x2"), Coord(p, "y2"), DragSteps(p), Mods(p), ResolveSource(p)),
         "postSignal" => ExecutePostSignal(RequiredString(p, "name"), SignalArgs(p)),
         // Reachable only OUTSIDE a batch, where there are no frames to wait for -- inside one the core
         // handles it. A no-op rather than an error, so a driver can send a uniform step list either way.
@@ -413,6 +459,7 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         var x = Coord(p, "x");
         var y = Coord(p, "y");
         var mods = Mods(p);
+        var source = ResolveSource(p); // before the first dispatch: a refused source dispatches nothing
         var durationMs = (int)Math.Clamp(
             (p.TryGetProperty("seconds", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : 1.0)
             * 1000.0, 50, 300000);
@@ -420,16 +467,18 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         // Pressed HERE and released in Advance, so the button stays down across frames and the app ticks
         // THROUGH the hold -- a long-press or hold-to-repeat timer advances -- instead of the render thread
         // blocking for the duration. Begin runs on the render thread, so touching the view is safe.
-        _view.DispatchPointerMove(x, y); // cache the position; consumers may read it on MouseUp
-        _view.DispatchPointerDown(1, x, y, 1, mods);
-        return new HoldOperation(_view, x, y, durationMs);
+        NoteSource(source);
+        _view.DispatchPointerMove(x, y, InputModifier.None, source); // cache the position; consumers may read it on MouseUp
+        _view.DispatchPointerDown(1, x, y, 1, mods, source);
+        return new HoldOperation(_view, x, y, durationMs, source);
     }
 
     /// <summary>The left button held down for a wall-clock duration, then released.</summary>
-    private sealed class HoldOperation(SdlWindowView view, float x, float y, int durationMs)
-        : IDebugInspectorOperation
+    internal sealed class HoldOperation(SdlWindowView view, float x, float y, int durationMs, PointerSource source,
+        Func<long>? nowMs = null) : IDebugInspectorOperation
     {
-        private readonly long _startTick = Environment.TickCount64;
+        private readonly Func<long> _nowMs = nowMs ?? (() => Environment.TickCount64);
+        private readonly long _startTick = (nowMs ?? (() => Environment.TickCount64))();
 
         /// <summary>
         /// NOT exclusive, deliberately. A hold that owned the pump would make the UI it puts on screen
@@ -441,12 +490,12 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
 
         public string? Advance()
         {
-            if (Environment.TickCount64 - _startTick < durationMs)
+            if (_nowMs() - _startTick < durationMs)
             {
                 return null; // the core pokes the loop, so the app keeps ticking while held
             }
 
-            view.DispatchPointerUp(1, x, y);
+            view.DispatchPointerUp(1, x, y, source);
             view.RequestRedraw();
             return $"\"held {durationMs}ms\"";
         }
@@ -1014,19 +1063,21 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
     /// the menu open first, exactly as it would under a real pointer. Sending only the count-2 press
     /// would drive a path no mouse can produce, which is worse than not testing it.</para>
     /// </summary>
-    private string ExecuteClickAt(float x, float y, InputModifier mods = InputModifier.None, int clicks = 1)
+    private string ExecuteClickAt(float x, float y, InputModifier mods = InputModifier.None, int clicks = 1,
+        PointerSource source = PointerSource.Mouse)
     {
-        _view.DispatchPointerMove(x, y); // update cached pointer position (some consumers read it on MouseUp)
+        NoteSource(source);
+        _view.DispatchPointerMove(x, y, InputModifier.None, source); // update cached pointer position (some consumers read it on MouseUp)
         for (var n = 1; n <= clicks; n++)
         {
-            _view.DispatchPointerDown(1, x, y, (byte)n, mods);
-            _view.DispatchPointerUp(1, x, y);
+            _view.DispatchPointerDown(1, x, y, (byte)n, mods, source);
+            _view.DispatchPointerUp(1, x, y, source);
         }
         _view.RequestRedraw();
         return "\"ok\"";
     }
 
-    private string ExecuteClickLabel(string label, int clicks = 1)
+    private string ExecuteClickLabel(string label, int clicks = 1, PointerSource source = PointerSource.Mouse)
     {
         var regions = _opts.GetRegions?.Invoke() ?? [];
         // Walk in reverse so the topmost (last-registered) match wins, mirroring HitTest.
@@ -1034,7 +1085,7 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         {
             var r = regions[i];
             if (r.Result is HitResult.ButtonHit b && b.Action == label)
-                return ExecuteClickAt(r.X + r.Width * 0.5f, r.Y + r.Height * 0.5f, InputModifier.None, clicks);
+                return ExecuteClickAt(r.X + r.Width * 0.5f, r.Y + r.Height * 0.5f, InputModifier.None, clicks, source);
         }
         throw new ArgumentException($"no button region with label: {label}");
     }
@@ -1079,15 +1130,17 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
     /// <para>Interpolated like a drag, because a handler that integrates per motion event (or counts
     /// them) sees a single jump as one event rather than as travel.</para>
     /// </remarks>
-    private string ExecuteMove(float x1, float y1, float x2, float y2, int steps, InputModifier mods = InputModifier.None)
+    private string ExecuteMove(float x1, float y1, float x2, float y2, int steps, InputModifier mods = InputModifier.None,
+        PointerSource source = PointerSource.Mouse)
     {
+        NoteSource(source);
         // The modifiers ride on every motion event, as a held key does on real ones, so a hover that
         // answers to a key (the atlas previewing a Ctrl+click) can be driven without a keyboard.
-        var consumed = _view.DispatchPointerMove(x1, y1, mods);
+        var consumed = _view.DispatchPointerMove(x1, y1, mods, source);
         for (var i = 1; i <= steps; i++)
         {
             var t = (float)i / steps;
-            consumed |= _view.DispatchPointerMove(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, mods);
+            consumed |= _view.DispatchPointerMove(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, mods, source);
         }
 
         // A move the app took owes the frame a real move owes: one armed FOR A POINTER MOVE, so an app that narrows such
@@ -1104,19 +1157,21 @@ public sealed class DebugInspector : IDisposable, IDebugInspectorHost, IDebugIns
         return "\"ok\"";
     }
 
-    private string ExecuteDrag(float x1, float y1, float x2, float y2, InputModifier mods, int steps)
+    private string ExecuteDrag(float x1, float y1, float x2, float y2, InputModifier mods, int steps,
+        PointerSource source = PointerSource.Mouse)
     {
+        NoteSource(source);
         // Same path as a real drag: move-to-start, button-down, interpolated motion, button-up.
         // Pan handlers that integrate per motion event (e.g. the sky map's unproject-based pan)
         // need the intermediate steps -- a single jump start->end would under-pan or misbehave.
-        _view.DispatchPointerMove(x1, y1);
-        _view.DispatchPointerDown(1, x1, y1, 1, mods);
+        _view.DispatchPointerMove(x1, y1, InputModifier.None, source);
+        _view.DispatchPointerDown(1, x1, y1, 1, mods, source);
         for (var i = 1; i <= steps; i++)
         {
             var t = (float)i / steps;
-            _view.DispatchPointerMove(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+            _view.DispatchPointerMove(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, InputModifier.None, source);
         }
-        _view.DispatchPointerUp(1, x2, y2);
+        _view.DispatchPointerUp(1, x2, y2, source);
         _view.RequestRedraw();
         return "\"ok\"";
     }

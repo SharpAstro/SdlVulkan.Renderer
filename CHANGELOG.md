@@ -19,6 +19,14 @@ outside a dispatch (also after a handler threw) and during `PointerLeft` and the
 that a pen exists: from the pen coming into range, a pen motion or a pen press, never from a mouse or touch. A pen belongs to
 the machine, so every open window is told, and a window opened later starts with `PenSeen` true and gets no callback.
 
+The debug inspector can press as a finger or a pen (#238): `click`, `clickLabel`, `drag`, `move` and `pressHold` take an optional
+`source` (`mouse`, `touch` or `finger`, `pen`, any case; absent or blank is mouse, anything else is refused with the accepted values
+and nothing is dispatched), which the host reads as `CurrentPointerSource` on every press, move and release, a `pressHold` release
+included. A pen source also sets `PenSeen` and fires `OnPenSeen` once, before the press, as a real pen does. The inspector stays
+outside `PointerHold` and raises no finger, so `ActiveFingerCount` stays 0 for touch. `InspectorClient` gains overloads of
+`ClickAsync`, `DragAsync` and `MoveAsync` with a required `source` (the existing methods keep their signatures and send none), and
+the MCP tools `click`, `click_label`, `drag`, `move` and `press_hold` an optional `source`; an app built before 8.2 ignores it.
+
 Purely additive: no callback, public signature or DIR.Lib record changed, and a host that sets neither sees the same events and
 redraws as before.
 
