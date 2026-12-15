@@ -1089,7 +1089,6 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
 
     /// <summary>Tells every open view a pen exists (the inspector's pen source does, as a real pen does).</summary>
     internal void NotePenSeen() => NotePenSeenOn(_viewList);
-    }
 
     /// <summary>
     /// The view a release goes to: the named one when it holds, else the first that holds, else the named one. Pure, so a test
