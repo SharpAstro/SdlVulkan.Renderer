@@ -479,7 +479,7 @@ public sealed class InspectorTools
 
 /// <summary>
 /// The SDK replaces an ordinary exception from a tool with "An error occurred invoking '&lt;tool&gt;'." and keeps
-/// the text only for an <see cref="McpException"/>. This ONE call-tool filter (registered once in Program) turns
+/// the text only for an <see cref="ModelContextProtocol.McpException"/>. This ONE call-tool filter (registered once in Program) turns
 /// the failures a tool can meet into an error result carrying the real message, so no tool needs its own
 /// try/catch and the agent sees why (e.g. "'screenshot' is already in progress", "pass a pid").
 /// </summary>
