@@ -33,8 +33,8 @@ dotnet test src/SdlVulkan.Renderer.Tests -c Release
 ```
 
 - `dotnet build -c Release` also builds `net10.0-android` (the library's target list when no `RuntimeIdentifier` is set),
-  so it needs the android workload. CI installs it first (`dotnet workload install android`); a machine without it fails
-  the build there, not in this change.
+  so it needs the android workload and a JDK 17 to 21. CI installs the workload first (`dotnet workload install android`); a machine without it fails
+  the build there, not in this change, and a newer JDK alone fails with XA0030 from the node setup (install JDK 21 beside it; see README "Android").
 - Tests are xunit.v3 with Shouldly; code targets `net10.0`. No linter is configured.
 - Package versions for `src/` live in `src/Directory.Packages.props`, never in a `.csproj` there. The tools under
   `tools/` sit outside it and carry their own versions in their `.csproj` files.
