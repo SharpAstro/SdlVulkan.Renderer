@@ -166,8 +166,8 @@ Neither replaces launching it. The version check fails at startup, on a device, 
 Consumers also need `dotnet workload install android`; the workload supplies the .NET bits but not
 the Android SDK, which `dotnet build -t:InstallAndroidDependencies -p:AcceptAndroidSDKLicenses=true`
 will provision. The net10 .NET Android SDK (36.1.118) builds with a JDK from 17.0 to 21.0.99 and refuses a newer one
-with `error XA0030: Building with JDK version 25.0.5.1 is not supported. Please install JDK version 21.0`.
-Without `-p:JavaSdkDirectory` it takes the first installed JDK in that range (JI_JAVA_HOME, then Microsoft OpenJDK, Adoptium, Azul and Oracle installs, then JAVA_HOME and PATH), so a JDK 21 installed beside a newer one is enough and JAVA_HOME can stay as it is; `-p:JavaSdkDirectory=<jdk>` names one outright.
+with XA0030 (for example ``error XA0030: Building with JDK version `25.0.5.1` is not supported. Please install JDK version `21.0`. See https://aka.ms/xamarin/jdk9-errors``).
+Without `-p:JavaSdkDirectory` it prefers a JDK in that range from a standard install location (Microsoft OpenJDK, Adoptium, Azul, Oracle) over a newer JAVA_HOME (seen with 36.1.118), so a JDK 21 installed beside a newer one is enough and JAVA_HOME can stay as it is; `-p:JavaSdkDirectory=<jdk>` names one outright.
 
 ### iOS
 
