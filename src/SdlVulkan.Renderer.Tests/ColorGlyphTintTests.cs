@@ -52,6 +52,28 @@ public sealed class ColorGlyphTintTests(OffscreenGpuFixture gpu)
         }
     }
 
+    [Fact]
+    public void ATintSetWhileTrimmedIsAppliedByTheAtlasRebuiltAtTheNextFrame()
+    {
+        if (gpu.Context is not { } ctx)
+        {
+            Assert.Skip("Vulkan runtime not available on this host");
+            return;
+        }
+
+        ctx.ResizeOffscreen(Width, Height);
+
+        using var renderer = new VkRenderer(ctx, Width, Height);
+        Draw(renderer, ctx).Blue.ShouldBeGreaterThan(0, "own colours before the trim");
+
+        renderer.Trim().ShouldBeTrue();
+        renderer.ColorGlyphTint = Night;
+        var night = Draw(renderer, ctx);
+
+        night.Red.ShouldBeGreaterThan(0, "drawn at all after the trim");
+        (night.Green, night.Blue).ShouldBe((0L, 0L), "the atlas rebuilt after the trim carries the renderer's tint");
+    }
+
     // Draws 🔄 centred, twice (a glyph rasterized during a frame may first show in the next), and sums each channel of the second frame.
     private static (long Red, long Green, long Blue) Draw(VkRenderer renderer, VulkanContext ctx)
     {
