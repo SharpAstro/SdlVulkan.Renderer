@@ -114,6 +114,36 @@ public class InspectorPointerSourceTests
         r.Seen.ShouldNotContain(s => s.StartsWith("D:", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Move_IsNarrowedOnlyToARectangleItsOwnHandlerStated()
+    {
+        // The frame schedule (#244): a move is narrowed to what its handler stated during the dispatch. A rectangle stated
+        // before it (a check, a move no handler took) is not the move's, so a move whose handler changed something and stated
+        // nothing is full; pilot drives GUI checks through this verb.
+        var r = new Rig();
+        var stated = new RectF32(10f, 20f, 30f, 40f);
+        r.View.RequestRedraw(stated);
+        r.View.NeedsRedraw = false;
+        r.View.CommitFrame(shuttingDown: false, out _).ShouldBe(LoopFrameSchedule.DamageAction.Full, "the first owned frame");
+
+        r.View.RequestRedraw(stated);
+        r.View.OnPointerInput = _ => true;
+        r.Invoke("move", "{\"x1\":1,\"y1\":2,\"x2\":30,\"y2\":40,\"steps\":3}").ShouldBe("\"ok\"");
+        r.View.NeedsRedraw = false;
+        r.View.CommitFrame(shuttingDown: false, out _).ShouldBe(LoopFrameSchedule.DamageAction.Full);
+
+        r.View.OnPointerInput = _ =>
+        {
+            r.View.RequestRedraw(stated);
+            return true;
+        };
+        r.Invoke("move", "{\"x1\":30,\"y1\":40,\"x2\":1,\"y2\":2,\"steps\":3}").ShouldBe("\"ok\"");
+        r.View.NeedsRedraw = false;
+        r.View.CommitFrame(shuttingDown: false, out var rectangles).ShouldBe(LoopFrameSchedule.DamageAction.Narrow);
+        rectangles.ShouldNotBeEmpty();
+        rectangles.ShouldAllBe(x => x == stated);
+    }
+
     [Theory]
     [MemberData(nameof(Sources))]
     public void PressHold_PressAndReleaseFramesLaterCarryTheSource(string? source, PointerSource expected)

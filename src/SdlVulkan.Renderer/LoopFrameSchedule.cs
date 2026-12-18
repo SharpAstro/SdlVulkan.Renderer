@@ -30,6 +30,10 @@ internal sealed class LoopFrameSchedule
         Narrow,
     }
 
+    // Whether a pointer move is being handed to the host's handlers (BeginPointerMove to EndPointerMove), and whether a
+    // handler stated a rectangle while it was. Only a statement made inside the dispatch is the move's own: one made before it
+    // (a check, another handler, a move no handler took) must not narrow a move whose handler stated nothing.
+    private bool _inPointerDispatch;
     private bool _statedInDispatch;
     private bool _firstOwnedFrameDone;
     private long _drawnFull;
@@ -68,7 +72,11 @@ internal sealed class LoopFrameSchedule
         }
 
         Owned = true;
-        _statedInDispatch = true;
+        if (_inPointerDispatch)
+        {
+            _statedInDispatch = true;
+        }
+
         Schedule.Narrow(changed);
     }
 
@@ -79,12 +87,17 @@ internal sealed class LoopFrameSchedule
         Schedule.DeclareTick(period);
     }
 
-    /// <summary>A pointer move is about to be handed to the host's handlers: what they state is the move's own.</summary>
-    internal void BeginPointerMove() => _statedInDispatch = false;
+    /// <summary>A pointer move is about to be handed to the host's handlers: what they state until <see cref="EndPointerMove"/> is the move's own.</summary>
+    internal void BeginPointerMove()
+    {
+        _inPointerDispatch = true;
+        _statedInDispatch = false;
+    }
 
     /// <summary>
-    /// A pointer move a handler took. Stated only when a handler called <see cref="StateRectangle"/> during the dispatch;
-    /// otherwise the move could have changed anything, and the frame is full.
+    /// The handlers have answered the move, and the dispatch is closed. A move a handler took is stated only when a handler
+    /// called <see cref="StateRectangle"/> during the dispatch; otherwise it could have changed anything, and the frame is
+    /// full. A move no handler took tells nothing.
     /// </summary>
     internal void EndPointerMove(bool consumed)
     {
@@ -93,6 +106,7 @@ internal sealed class LoopFrameSchedule
             Schedule.Full();
         }
 
+        _inPointerDispatch = false;
         _statedInDispatch = false;
     }
 
