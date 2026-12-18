@@ -17,10 +17,10 @@ beside DIR.Lib 13 or 14. That is why this is a major release. The types:
 | Type | 8.x namespace | 9.0 namespace | Package |
 | --- | --- | --- | --- |
 | `RgbaImage`, `RGBAColor32`, `ContentTransform`, `Rotation90`, `CoverageMask`, `PolygonRasterizer` | `DIR.Lib` | `SharpAstro.Raster` | `SharpAstro.Raster` |
-| `ManagedFontRasterizer`, `GlyphIdentity`, `GlyphBitmap` (now `RgbaGlyphBitmap`) | `DIR.Lib` | `SharpAstro.Fonts.Rendering` | `SharpAstro.Fonts.Rendering` |
-| `GlyphMapHint` | `DIR.Lib` | `SharpAstro.Fonts.Tables.Cmap` | `SharpAstro.Fonts.Tables.Cmap` |
+| `ManagedFontRasterizer`, `GlyphIdentity`, `GlyphBitmap` (now `RgbaGlyphBitmap`) | `DIR.Lib` | `SharpAstro.Fonts.Rendering` | `SharpAstro.Fonts` |
+| `GlyphMapHint` | `DIR.Lib` | `SharpAstro.Fonts.Tables.Cmap` | `SharpAstro.Fonts` |
 
-A consumer ports in one step:
+A consumer ports like this:
 
 - Take `SharpAstro.SdlVulkan` 9.0 with `SharpAstro.DIR` 14.0 (and its `.Debug` twin) and every Codecs package at 4.x.
 - Add `<Using Include="SharpAstro.Raster" />` and `<Using Include="SharpAstro.Fonts.Rendering" />` (and `SharpAstro.Fonts.Tables.Cmap` where `GlyphMapHint` is named).
