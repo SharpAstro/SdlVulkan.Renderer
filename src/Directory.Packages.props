@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="SharpAstro.DIR" Version="14.0.*" />
+    <PackageVersion Include="SharpAstro.DIR" Version="14.1.*" />
     <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.0.*" />
 
     <PackageVersion Include="SharpAstro.AppShell" Version="1.8.*" />
