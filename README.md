@@ -22,7 +22,7 @@ tools have their own pages: [SharpAstro.SdlVulkan.Inspector](https://www.nuget.o
   - `VulkanContext.CreateTransparent(window, w, h, ...)`: on-screen path for a window whose pixels blend with the desktop. See **Transparent windows** below.
 - **`VkRenderer`** — `Renderer<VulkanContext>` implementation with FillRectangle, DrawRectangle, FillEllipse, DrawText, plus batched glyph and persistent-vertex-buffer draw APIs. Exposes `FontAtlasDirty` so callers can trigger redraws after glyph rasterization. Has `BeginFrame` / `BeginOffscreenFrame` variants that match the two `VulkanContext` modes.
 - **`VkPipelineSet`** — Vulkan pipeline creation from pre-baked SPIR-V (flat, textured, ellipse, page, stroke, SDF, round-rect, blend variants, mesh, Slug). Shaders are authored as GLSL 450 and baked to committed SPIR-V by `tools/BakeShaders`, re-run by hand after editing one — see **Dependencies** below.
-- **`VkFontAtlas`** — Dynamic bitmap glyph atlas with ManagedFontRasterizer (from DIR.Lib) rasterization and Vulkan texture upload. Supports grow (512→4096), deferred eviction, and `skipUnflushed` to prevent sampling stale GPU texture data.
+- **`VkFontAtlas`**: Dynamic bitmap glyph atlas with ManagedFontRasterizer (from SharpAstro.Fonts, through DIR.Lib) rasterization and Vulkan texture upload. Supports grow (512→4096), deferred eviction, and `skipUnflushed` to prevent sampling stale GPU texture data.
 - **`VkSdfFontAtlas`** — Signed-distance-field glyph atlas side-car for resolution-independent text. `SdfRasterSize = 64` (overridable per atlas), `fwidth`-driven AA in the fragment shader auto-tunes to ±0.5 screen pixels at any zoom. Text below 4 px/em is box-filtered instead: each pixel gets the glyph's ink averaged over it, so a glyph smaller than a pixel still puts down its ink, wherever it lands. Four-channel R8G8B8A8Unorm MTSDF texture — RGB carry pseudo-distance, which the shader medians to keep corners sharp, and A the true distance. Keyed on `(font, size, gid, glyph name)`: glyph identity rather than code point, so subset fonts that reuse code points don't collide.
 
 ## Font Atlas Lifecycle
@@ -103,7 +103,7 @@ const uint W = 1920, H = 1080;
 using var ctx = VulkanContext.CreateOffscreen(instance, W, H);
 using var renderer = new VkRenderer(ctx, W, H);
 
-renderer.BeginOffscreenFrame(new DIR.Lib.RGBAColor32(255, 255, 255, 255));
+renderer.BeginOffscreenFrame(new SharpAstro.Raster.RGBAColor32(255, 255, 255, 255));
 renderer.FillRectangle(new RectInt(new(100, 100), new(400, 300)), red);
 renderer.DrawText("Hello", fontPath, 14f, black, layout);
 renderer.EndOffscreenFrame();
@@ -236,9 +236,9 @@ per-window choice: ordinary windows are unchanged.
 using var window = SdlVulkanWindow.CreateTransparent("Buddy", 240, 240);   // borderless, always on top
 using var ctx = VulkanContext.CreateTransparent(window, 240, 240);
 using var renderer = new VkRenderer(ctx, 240, 240);
-window.SetShape(silhouette);   // an RgbaImage: clicks outside its non-zero alpha reach the window underneath
+window.SetShape(silhouette);   // an RgbaImage (SharpAstro.Raster): clicks outside its non-zero alpha reach the window underneath
 
-renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0));   // clear to transparent, then draw as usual
+renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0));   // needs: using SharpAstro.Raster;   // clear to transparent, then draw as usual
 // ...
 renderer.EndFrame();
 ```
