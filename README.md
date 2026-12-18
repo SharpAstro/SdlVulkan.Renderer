@@ -85,6 +85,55 @@ view.OnPenSeen = () => ShowPenToolbar(); // once, before the first pen press is 
 seen has `PenSeen` true already and gets no call.
 
 
+## Frame schedule
+
+The loop draws only when something owes a frame. By default a frame repaints the whole window. A host that knows what each
+cause changed says so, and the loop narrows the frame to it; a host with time-driven content (a spinner, a minute label)
+declares it, and the loop arms those frames itself, paced by what a full frame costs. A host that states nothing sees no
+change.
+
+```csharp
+// A cause that knows the whole rectangle it changed (what it left as well as what it reached), in the surface's pixels.
+loop.RequestRedraw(new RectF32(x, y, w, h));
+loop.RequestRedraw();                          // a cause that cannot say: the whole window
+
+loop.TimeDrivenInterval = TimeSpan.FromSeconds(1);     // a spinner: a full frame about every second, stretched by cost
+loop.SetTimeDrivenDueIn(TimeSpan.FromSeconds(1));      // or once: a settling frame a second after a loss
+loop.DeclareTick();                                    // a clock on screen; set loop.TickRect after painting it
+
+// Every five seconds, for a log line (the counts start over when taken):
+var c = loop.TakeFrameScheduleCounts();
+log($"frames full {c.FullFrames} narrowed {c.NarrowedFrames} timed {c.TimeDrivenFrames}, asked narrow {c.AskedNarrow} full {c.AskedFull}");
+```
+
+The rules:
+
+- A frame is narrowed only when every cause since the last frame stated its rectangle. A cause left unstated (a plain
+  `RequestRedraw()`, a resize, an expose) makes the frame full: narrowing wrongly shows as stale pixels, not narrowing only
+  costs what a frame always cost.
+- The loop owns a view's damage only once a cause has stated a rectangle on it. That first owned frame is full, and from then
+  on every full frame is marked full. A view that never states one keeps whatever damage it set itself.
+- Time-driven frames take at most a twentieth of a core, read from the processor time of the window's full frames, and are
+  never slower than 10 s. A change and the tick are never held back. With no timed work the loop waits as it always did.
+- What stays the host's: its intervals, and what its clock paints.
+
+What each kind of window gets:
+
+- **Plain swapchain (and a premultiplied swapchain on Dozen):** narrowed frames work. The region is repainted over the previous
+  image through the load pass, and premultiplied alpha blends over what the image already holds the same way.
+- **Layered window (Windows, no premultiplied alpha):** the frame draws into the context's own image, so a narrowed frame
+  repaints only its region there. The readback still copies the whole image and hands `UpdateLayeredWindow` all of it, so
+  the narrowing saves GPU work, not the readback, and the pixels outside the region are the previous frame's, kept.
+- **MSAA context:** there is no load pass (the multisample image is transient), so every frame is full whatever was stated.
+  The schedule still paces time-driven frames; it just cannot narrow them.
+- **HDR frame:** the composite redraws the whole swapchain image, so an HDR frame is painted in full. Stated rectangles are
+  accepted and ignored.
+- **A window that drives `VkRenderer.BeginFrame` from its own loop (pilot-buddy's `BuddyHost`):** use `FrameSchedule` directly.
+  Tell it causes, ask `IsFrameOwed()` and `NextTimedNeed()` for when to draw, and before each `BeginFrame` call
+  `FrameSchedule.Declare(renderer, schedule.BeginFrame())`, which adds one damage rectangle per answer and marks every
+  full frame full. That last part is required: the damage is kept per swapchain image, and a full frame that records nothing
+  leaves the others stale.
+
 ## Headless / offscreen rendering
 
 `VulkanContext.CreateOffscreen` builds a context that renders to a single `VkImage` instead of a swapchain. No `VkSurfaceKHR`, no SDL window, no `VK_KHR_swapchain` device extension requested — useful for tests, thumbnail / raster workers, CI without a display server, and server-side rendering.
