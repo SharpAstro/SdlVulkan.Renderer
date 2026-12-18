@@ -7,6 +7,36 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.2
+
+**A frame schedule: the loop narrows each frame to what its causes changed, and paces time-driven frames by their cost**
+(#244, SharpAstro/pilot#1443, tianwen #2130, #2187, #2188). tianwen's `GuiFrameReasons` and the generic part of its
+`GuiFrameScheduler` move here, so pilot-gui, pilot-buddy and tianwen decide a frame one way (`framework-consumers.md`).
+What names a host's own tabs stays in the host. Additive: a host that states nothing sees no change.
+
+API:
+
+- `FrameSchedule` (public, pure: no SDL, no window, no Vulkan device; the clock and the processor-time reading are
+  injected). Causes are told as they happen: `Full()`, `Moving()`, `Narrow(RectF32)`, `DeclareTick` / `RemoveTick`; time-driven
+  content is declared apart as `TimeDrivenInterval` or `TimeDrivenDue` / `SetTimeDrivenDueIn`. `IsFrameOwed()`,
+  `NextTimedNeed()` and `BeginFrame()` answer; `FrameSchedule.Declare(renderer, rectangles)` applies the answer to a
+  `VkRenderer` for a window that drives `BeginFrame` itself. `Counts` / `TakeCounts()` return a `FrameScheduleCounts`.
+- On the loop: `SdlWindowView.RequestRedraw(RectF32)` (a cause that knows the rectangle it changed), `TimeDrivenInterval`,
+  `SetTimeDrivenDueIn`, `DeclareTick` / `RemoveTick`, `TickRect`, `FrameIsTickAlone` and `TakeFrameScheduleCounts()`,
+  forwarded by `SdlEventLoop` for its primary window.
+
+Rules:
+
+- A frame is narrowed only when every cause since the last frame stated its rectangle; one that did not (a plain
+  `RequestRedraw()`, a resize, an expose) makes it full.
+- The loop owns a view's damage only once a cause stated a rectangle on it; that first owned frame is full, and from then every
+  full frame is marked full. A view that never states one keeps the damage it set itself.
+- Time-driven frames cost at most a twentieth of a core (`MaxTimeDrivenShare`, read from the processor time of full frames),
+  stretched up to 10 s (`SlowestForCost`). A change and the tick are never held back. The loop sleeps until the next timed need.
+- What stays a host's: its intervals and what its clock paints (`TickRect` is set by the host after it paints).
+
+Tests: `FrameScheduleTests` (the type, on a fake clock) and `LoopFrameScheduleTests` (the loop's wiring).
+
 ## 9.1
 
 **A colour glyph in a palette of one hue: `ColorGlyphTint`** (SharpAstro/.github#33), for a night view in reds only. The
