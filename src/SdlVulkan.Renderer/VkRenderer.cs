@@ -346,6 +346,22 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     }
     internal VkFontAtlas? FontAtlas => _fontAtlas;
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// This renderer keeps its colour glyphs in its bitmap atlas, which hears of a change at once and keeps a glyph once per tint: a palette
+    /// switch draws the next frame's emoji in the new colours, and switching back finds the old ones still there.
+    /// </remarks>
+    public override GlyphTint? ColorGlyphTint
+    {
+        get => base.ColorGlyphTint;
+        set
+        {
+            base.ColorGlyphTint = value;
+            if (_fontAtlas is { } atlas)
+                atlas.Tint = value;
+        }
+    }
+
     /// <summary>
     /// The Slug glyph store (one storage buffer of encoded glyphs, see <see cref="VkSlugGlyphStore"/>), created on
     /// first use so a renderer that never draws Slug text pays for no buffer and no threads. Render thread only.
@@ -2639,7 +2655,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         if (!_trimmed) return;
         _trimmed = false;
         var ctx = Surface;
-        _fontAtlas = new VkFontAtlas(ctx, _heldRasterizer);
+        // The rebuilt atlas draws colour glyphs in the tint the renderer has now, as the one it replaces did.
+        _fontAtlas = new VkFontAtlas(ctx, _heldRasterizer) { Tint = ColorGlyphTint };
         _sdfFontAtlas = _atlasSdfInitialDim > 0
             ? new VkSdfFontAtlas(ctx, _fontAtlas.Rasterizer, _atlasDiskCache, _atlasSdfInitialDim, _atlasSdfInitialDim)
             : new VkSdfFontAtlas(ctx, _fontAtlas.Rasterizer, _atlasDiskCache);

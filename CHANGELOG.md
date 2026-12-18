@@ -7,6 +7,17 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.1
+
+**A colour glyph in a palette of one hue: `ColorGlyphTint`** (SharpAstro/.github#33), for a night view in reds only. The
+property is DIR.Lib 14.1's `Renderer.ColorGlyphTint`; `VkRenderer` overrides it to pass a change to its bitmap atlas at once.
+The atlas keys every glyph by the tint it was asked for under, and rasterizes a colour glyph (COLR, SVG, CBDT) into the
+tint's colours through SharpAstro.Fonts 3.1's `GlyphTint`, so the next frame's emoji are drawn in them, and switching back
+finds the glyphs in their own colours still held. Text that is not a colour glyph draws as before. While a tint is on, the
+glyphs this atlas holds are kept once more under it. Takes SharpAstro.DIR 14.1. `ColorGlyphTintTests` draws 🔄 from a
+one-glyph subset of Noto Color Emoji (COLRv1, OFL beside it in `Fixtures`): red only under the night tint, and the same
+pixels as before once it is off. Additive.
+
 ## 9.0
 
 **Built on SharpAstro.DIR 14.0: the raster types and the glyph rasterizer come from other assemblies** (SharpAstro/DIR.Lib#432,

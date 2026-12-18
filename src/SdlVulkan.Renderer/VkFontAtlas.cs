@@ -11,7 +11,9 @@ internal sealed unsafe class VkFontAtlas : IDisposable
     // (Name == null), or the PostScript glyph name for Type1/PFB fonts (Gid == 0). Codepoint→
     // identity is resolved once at the GetGlyph boundary via ManagedFontRasterizer.
     // ResolveGlyphIdentity, so the old (charCode, character) CID workaround collapses away.
-    private readonly record struct GlyphKey(string Font, float Size, uint Gid, string? Name);
+    // Tint is the renderer's ColorGlyphTint when the glyph was asked for: a colour glyph is kept once per tint, so a palette switch
+    // rasterizes it again in the new colours rather than drawing the old ones (SharpAstro/.github#33).
+    private readonly record struct GlyphKey(string Font, float Size, uint Gid, string? Name, GlyphTint? Tint);
 
     // Sentinel Gid for whitespace (no ink; advance derives from the 'n' reference glyph). Kept off
     // gid 0 (the shared notdef/blank entry) and off any real glyph id so it never collides.
@@ -29,6 +31,13 @@ internal sealed unsafe class VkFontAtlas : IDisposable
     internal readonly ManagedFontRasterizer Rasterizer;
     private bool _ownsRasterizer;
     private readonly Dictionary<GlyphKey, GlyphInfo> _glyphs = new();
+
+    /// <summary>
+    /// The colours a colour glyph is drawn in from now on (<see cref="Renderer{TSurface}.ColorGlyphTint"/>, which the renderer passes on);
+    /// null draws it in its own. Part of every glyph's key: while a tint is on, the glyphs this atlas holds (the colour runs, and the
+    /// glyphs drawn by char code or id) are kept once more under it, the colour ones recoloured.
+    /// </summary>
+    internal GlyphTint? Tint { get; set; }
     private readonly HashSet<GlyphKey> _unflushedGlyphs = new();
 
     // The cap a grow stops at, after which a full atlas evicts. Settable for tests, which cannot afford the
@@ -155,7 +164,7 @@ internal sealed unsafe class VkFontAtlas : IDisposable
     public GlyphInfo GetGlyphByGid(string fontPath, float fontSize, uint gid, string? type1Name = null, bool skipUnflushed = false)
     {
         fontSize = QuantizeFontSize(fontSize);
-        var key = new GlyphKey(fontPath, fontSize, gid, type1Name);
+        var key = new GlyphKey(fontPath, fontSize, gid, type1Name, Tint);
         return GetGlyphByKey(key, skipUnflushed);
     }
 
@@ -184,9 +193,9 @@ internal sealed unsafe class VkFontAtlas : IDisposable
     private GlyphKey MakeKey(string fontPath, float size, Rune character, int charCode, GlyphMapHint hint)
     {
         if (Rune.IsWhiteSpace(character))
-            return new GlyphKey(fontPath, size, WhitespaceGid, null);
+            return new GlyphKey(fontPath, size, WhitespaceGid, null, Tint);
         var id = Rasterizer.ResolveGlyphIdentity(fontPath, character, charCode, hint);
-        return new GlyphKey(fontPath, size, id.Gid, id.Type1Name);
+        return new GlyphKey(fontPath, size, id.Gid, id.Type1Name, Tint);
     }
 
     /// <summary>
@@ -356,6 +365,9 @@ internal sealed unsafe class VkFontAtlas : IDisposable
         var bitmap = key.Name is not null
             ? Rasterizer.RasterizeGlyphByType1Name(key.Font, key.Size, key.Name)
             : Rasterizer.RasterizeGlyphByGid(key.Font, key.Size, key.Gid);
+        // A colour glyph in the tint's colours; any other glyph is left as it is (GlyphTint.Apply).
+        if (key.Tint is { } tint)
+            bitmap = tint.Apply(bitmap);
         var glyphWidth = bitmap.Width;
         var glyphHeight = bitmap.Height;
 
