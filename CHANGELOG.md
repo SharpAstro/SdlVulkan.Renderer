@@ -7,6 +7,32 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.0
+
+**Built on SharpAstro.DIR 14.0: the raster types and the glyph rasterizer come from other assemblies** (SharpAstro/DIR.Lib#432,
+SharpAstro/DIR.Lib#436, #240). DIR.Lib 13.0 moved them out, and 14.0 finishes the move. The public signatures of `VkRenderer`,
+`VulkanContext` and `SdlVulkanWindow` name several of these types, so every consumer recompiles, and an 8.x build does not load
+beside DIR.Lib 13 or 14. That is why this is a major release. The types:
+
+| Type | 8.x namespace | 9.0 namespace | Package |
+| --- | --- | --- | --- |
+| `RgbaImage`, `RGBAColor32`, `ContentTransform`, `Rotation90`, `CoverageMask`, `PolygonRasterizer` | `DIR.Lib` | `SharpAstro.Raster` | `SharpAstro.Raster` |
+| `ManagedFontRasterizer`, `GlyphIdentity`, `GlyphBitmap` (now `RgbaGlyphBitmap`) | `DIR.Lib` | `SharpAstro.Fonts.Rendering` | `SharpAstro.Fonts.Rendering` |
+| `GlyphMapHint` | `DIR.Lib` | `SharpAstro.Fonts.Tables.Cmap` | `SharpAstro.Fonts.Tables.Cmap` |
+
+A consumer ports in one step:
+
+- Take `SharpAstro.SdlVulkan` 9.0 with `SharpAstro.DIR` 14.0 (and its `.Debug` twin) and every Codecs package at 4.x.
+- Add `<Using Include="SharpAstro.Raster" />` and `<Using Include="SharpAstro.Fonts.Rendering" />` (and `SharpAstro.Fonts.Tables.Cmap` where `GlyphMapHint` is named).
+- `GlyphBitmap` is `RgbaGlyphBitmap`, and there is one `GlyphMapHint`.
+- A consumer that names `SharpAstro.VectorGraphics.Rgba32` follows DIR.Lib's MIGRATION.md, 14.0.
+
+The pins as this release leaves them (`src/Directory.Packages.props`): `SharpAstro.DIR` and `SharpAstro.DIR.Debug` `14.0.*`,
+`SharpAstro.Png` `4.0.*`.
+
+No pixel, glyph ID, SDF atlas content or `.sdfg` cache key changes: the port moves names and packages, not behaviour.
+
+
 ## 8.2
 
 **Tell the host which pointer pressed** (#238). New public enum `PointerSource` (`Mouse`, `Touch`, `Pen`) and
