@@ -350,6 +350,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <remarks>
     /// This renderer keeps its colour glyphs in its bitmap atlas, which hears of a change at once and keeps a glyph once per tint: a palette
     /// switch draws the next frame's emoji in the new colours, and switching back finds the old ones still there.
+    /// Setting the tint only changes which atlas entries are drawn and marks nothing for repaint, so a host redraws
+    /// whatever holds colour glyphs (a cached layer, a thumbnail) itself after a change.
     /// </remarks>
     public override GlyphTint? ColorGlyphTint
     {
