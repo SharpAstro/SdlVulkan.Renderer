@@ -139,7 +139,7 @@ package are load-bearing for **every** Android consumer, so they live here rathe
 startup, so a mismatch is not a warning — the app dies at launch. 3.4.12.x shipped exactly that: a
 Java bridge built for 3.4.10 alongside a 3.4.12 native (`expected 3.4.10, got 3.4.12`), which is why
 this package sat on 3.4.10.5 for a year. **3.4.16 is consistent** and is what both halves pin now, in
-`src/SdlVulkan.Renderer/Directory.Packages.props`, TFM-conditional so desktop stays on the 3.5.0
+`src/Directory.Packages.props`, TFM-conditional so desktop stays on the 3.5.0
 preview.
 
 **16 KB page alignment — fixed in 3.4.16, and a hard Google Play requirement.** Play refuses an
@@ -238,7 +238,7 @@ using var ctx = VulkanContext.CreateTransparent(window, 240, 240);
 using var renderer = new VkRenderer(ctx, 240, 240);
 window.SetShape(silhouette);   // an RgbaImage (SharpAstro.Raster): clicks outside its non-zero alpha reach the window underneath
 
-renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0));   // needs: using SharpAstro.Raster;   // clear to transparent, then draw as usual
+renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0));   // needs: using SharpAstro.Raster; clear to transparent, then draw as usual
 // ...
 renderer.EndFrame();
 ```
