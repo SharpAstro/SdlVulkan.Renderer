@@ -22,7 +22,7 @@ namespace SdlVulkan.Renderer;
 /// <see cref="SdlEventLoop.OnLoopIteration"/> by <see cref="Attach(SdlEventLoop, SdlWindowView, DebugInspectorOptions)"/>.
 /// That per-iteration hook fires EVERY loop iteration -- including while a window is minimized and
 /// nothing renders -- so commands keep draining on a minimized window (a per-frame hook would not).
-/// Enqueueing still calls <see cref="SdlWindowView.RequestRedraw"/> to wake the loop promptly
+/// Enqueueing still calls <see cref="SdlWindowView.RequestRedraw()"/> to wake the loop promptly
 /// (latency bounded by the loop's ~16ms wait).
 /// </para>
 /// <para>

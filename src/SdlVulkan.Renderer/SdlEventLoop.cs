@@ -131,7 +131,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     /// </summary>
     public SdlWindowView AddWindow(SdlVulkanWindow window, VkRenderer renderer)
     {
-        var view = new SdlWindowView(window, renderer);
+        var view = new SdlWindowView(window, renderer) { ClockSource = () => TimeProvider };
         _views[window.WindowId] = view;
         AddToViewList(_viewList, view);
         // The facts as they are now, so the first frame's composite is current. Read once here and then only when SDL
@@ -272,6 +272,23 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     public bool RedrawPendingForCaret => Primary.RedrawPendingForCaret;
     /// <inheritdoc cref="SdlWindowView.RedrawPendingForCheckPointerMovesAndCaretAlone"/>
     public bool RedrawPendingForCheckPointerMovesAndCaretAlone => Primary.RedrawPendingForCheckPointerMovesAndCaretAlone;
+    /// <inheritdoc cref="SdlWindowView.RequestRedraw(RectF32)"/>
+    /// <remarks>Of the primary window; the rectangle is in its pixels. <see cref="RequestRedraw()"/> asks every window, in full.</remarks>
+    public void RequestRedraw(RectF32 changed) => Primary.RequestRedraw(changed);
+    /// <inheritdoc cref="SdlWindowView.TimeDrivenInterval"/>
+    public TimeSpan? TimeDrivenInterval { get => Primary.TimeDrivenInterval; set => Primary.TimeDrivenInterval = value; }
+    /// <inheritdoc cref="SdlWindowView.SetTimeDrivenDueIn"/>
+    public void SetTimeDrivenDueIn(TimeSpan? delay) => Primary.SetTimeDrivenDueIn(delay);
+    /// <inheritdoc cref="SdlWindowView.DeclareTick"/>
+    public void DeclareTick(TimeSpan? period = null) => Primary.DeclareTick(period);
+    /// <inheritdoc cref="SdlWindowView.RemoveTick"/>
+    public void RemoveTick() => Primary.RemoveTick();
+    /// <inheritdoc cref="SdlWindowView.TickRect"/>
+    public RectF32? TickRect { get => Primary.TickRect; set => Primary.TickRect = value; }
+    /// <inheritdoc cref="SdlWindowView.FrameIsTickAlone"/>
+    public bool FrameIsTickAlone => Primary.FrameIsTickAlone;
+    /// <inheritdoc cref="SdlWindowView.TakeFrameScheduleCounts"/>
+    public FrameScheduleCounts TakeFrameScheduleCounts() => Primary.TakeFrameScheduleCounts();
     /// <inheritdoc cref="SdlWindowView.IdleCheckInterval"/>
     public TimeSpan IdleCheckInterval
     {
@@ -455,6 +472,16 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             // busy-spin through failed acquire/present + swapchain recreation for frames nobody sees.
             // Falling through to WaitEventTimeout lets the loop idle until a restore/expose event. A
             // window whose GPU is wedged never renders again, so it never forces the poll path either.
+            // The frame schedule: a window that declared time-driven content or a tick is armed when the schedule says a frame is
+            // owed, and otherwise the wait is cut to the schedule's next timed need (never longer than the wait above, which the
+            // host's idle interval and RedrawCheckPacing bound). A window that declared nothing is not touched.
+            foreach (var v in _viewList)
+            {
+                v.EnsureFrames();
+                if (v.IsGpuWedged || v.Paused || v.TrimmedByLoop || v.Window.IsMinimizedOrHidden) continue;
+                if (v.Frames.IsFrameOwedByClock()) v.ArmForSchedule();
+                else waitMs = v.Frames.FoldIdleWait(waitMs);
+            }
             foreach (var v in _viewList)
             {
                 // The caret: only a window whose field has the keyboard asks for anything. The wait is capped at the loop's
@@ -552,6 +579,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 }
                 var processorAtStart = Environment.CpuUsage.TotalTime;
                 v.NeedsRedraw = false;
+                // What the frame repaints, from the causes told since the last one: narrowed to their rectangles, or marked
+                // full once the loop owns this window's damage (LoopFrameSchedule). Before the host's OnBeforeFrame, whose own
+                // damage then joins it.
+                ApplyFrameSchedule(v);
                 // Committed to a frame: let the app configure it before the pass opens. Exactly the phase read above.
                 // Ui is read once, after the host's check ran: the check may have replaced or cleared it.
                 var frameUi = v.Ui;
@@ -563,10 +594,13 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 // Owed only after a frame that painted motion (IsMoving is raised while painting and read here); a
                 // failed frame keeps the redraw RenderView armed, and a paused or trimmed window owes none, so it cannot
                 // spin. NextFrameDueTimestamp paces it at the display interval.
-                v.NeedsRedraw = MotionPacing.NeedsRedrawAfter(drawn, v.NeedsRedraw, frameUi);
+                // (A frame RenderView left armed keeps its own full cause; motion is told as Moving, itself full.)
+                if (!v.NeedsRedraw && MotionPacing.NeedsRedrawAfter(drawn, false, frameUi)) v.ArmForMotion();
                 if (drawn)
                 {
                     renderedAny = true;
+                    // What the renderer did, not what was decided: an MSAA pass has no load pass and an HDR frame composites whole.
+                    v.Frames.NoteDrawn(v.Renderer.LastFrameWasPartial);
                     // Painted only once the frame was drawn: a failed or dropped frame leaves the phase owed, so the caret frame is retried.
                     if (frameUi is not null) v.PaintedCaretPhase = caretPhase;
                     // Paced from the frame's START, so the rate is the display's and not the display's
@@ -600,6 +634,21 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             // Every iteration, incl. when nothing rendered (idle, or every window minimized): a host's proof of life,
             // and the debug inspector's pump.
             OnLoopIteration?.Invoke();
+        }
+    }
+
+    // Applies the schedule's answer for the frame being committed to the renderer's damage. No call at all for a window whose
+    // host never stated a rectangle, so a host that narrows in OnBeforeFrame keeps working.
+    private void ApplyFrameSchedule(SdlWindowView v)
+    {
+        switch (v.Frames.Commit(v.TickRect, shuttingDown: !_running, out var rectangles))
+        {
+            case LoopFrameSchedule.DamageAction.Full:
+                v.Renderer.MarkFullFrameDamage();
+                break;
+            case LoopFrameSchedule.DamageAction.Narrow:
+                FrameSchedule.Declare(v.Renderer, rectangles);
+                break;
         }
     }
 

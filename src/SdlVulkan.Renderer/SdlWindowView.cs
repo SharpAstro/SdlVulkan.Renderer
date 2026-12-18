@@ -352,6 +352,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
                     {
                         MouseX = step.X;
                         MouseY = step.Y;
+                        _frames?.BeginPointerMove();
                         if (DispatchPointerMove(step.X, step.Y, mods, PointerSourceMap.Of(step.Source)))
                         {
                             // Every move a handler took owes a frame, and frame pacing (NextFrameDueTimestamp) is the one
@@ -567,6 +568,11 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
             {
                 _pendingForCaret = false;
             }
+            else
+            {
+                // Every arming of the loop's own is a cause that cannot say what it changed: the frame is full.
+                _frames?.ArmFull();
+            }
         }
     }
 
@@ -577,6 +583,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
         _needsRedraw = true;
         _pendingForCaret = true;
         _pendingForPointerMoveAlone = false;
+        _frames?.ArmCaret(Ui?.CaretRect);
     }
 
     /// <summary>
@@ -604,6 +611,8 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// frame nothing else is owed for is known as such (<see cref="RedrawPendingForPointerMoveAlone"/>).</summary>
     internal void ArmForPointerMove()
     {
+        // Stated only when a handler named its rectangle during this dispatch (RequestRedraw(RectF32)); else full.
+        _frames?.EndPointerMove(consumed: true);
         if (!_needsRedraw)
         {
             _needsRedraw = true;
@@ -615,7 +624,24 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// as one: the check that agreed to it saw that, and a frame is often held for pacing past the next check, which
     /// would otherwise find it owed to "more than a move" by nothing but the check's own yes. A frame the check alone
     /// asked for is owed to more than a move, as before.</summary>
-    internal void ArmForCheck() => _needsRedraw = true;
+    internal void ArmForCheck()
+    {
+        _needsRedraw = true;
+        // A check that answered true cannot say what it changed (a host that knows calls RequestRedraw(rect) and answers false).
+        _frames?.ArmFull();
+    }
+
+    /// <summary>Arms the frame the schedule owes for the clock alone (a tick, time-driven content); the schedule already knows its cause.</summary>
+    internal void ArmForSchedule() => _needsRedraw = true;
+
+    /// <summary>Arms the frame owed after a frame that painted motion (<see cref="MotionPacing"/>): a cause of the loop's own, told as <see cref="FrameSchedule.Moving"/>.</summary>
+    internal void ArmForMotion()
+    {
+        _needsRedraw = true;
+        _pendingForPointerMoveAlone = false;
+        _pendingForTheLoopsOwnCause = true;
+        _frames?.ArmMoving();
+    }
 
     // Android app lifecycle (see SdlEventLoop.Dispatch/RenderView): the native surface is destroyed
     // when the app is backgrounded and handed back fresh on foreground. Paused skips all rendering
@@ -837,8 +863,83 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
         return ((a.X + b.X) * 0.5f, (a.Y + b.Y) * 0.5f);
     }
 
-    /// <summary>Requests a redraw of this window on the next loop iteration.</summary>
+    /// <summary>Requests a redraw of this window on the next loop iteration. The cause cannot say what it changed, so the
+    /// frame repaints the whole window.</summary>
     public void RequestRedraw() => NeedsRedraw = true;
+
+    /// <summary>
+    /// Requests a redraw of this window whose cause knows the whole rectangle it changed, in the surface's pixels: what it
+    /// left as well as what it reached, since a narrowed frame keeps every pixel outside it. Call it on the loop's thread
+    /// (an event handler, <see cref="CheckNeedsRedraw"/>, which then answers false). The loop narrows the frame to the
+    /// rectangles of every cause since the last frame, and repaints the whole window when any cause did not state one. The
+    /// first statement on a window makes the loop own its damage: that frame is full, and from then every full frame is
+    /// marked full. Inside a pointer handler, a rectangle stated during that move narrows the move's frame; a move whose
+    /// handler states none is full.
+    /// </summary>
+    public void RequestRedraw(RectF32 changed)
+    {
+        var frames = Frames;
+        // Armed like any request, but without the full cause: the rectangle is the cause.
+        _needsRedraw = true;
+        _pendingForPointerMoveAlone = false;
+        _pendingForTheLoopsOwnCause = true;
+        frames.StateRectangle(changed);
+    }
+
+    // The frame schedule, created on first use on the loop's clock (SdlEventLoop sets the source when it adds the window, and
+    // the loop's TimeProvider is read when it is first needed, after any initializer ran). Until it exists a window's arming
+    // needs no cause: a schedule starts with its first frame owed in full.
+    private LoopFrameSchedule? _frames;
+    internal Func<TimeProvider>? ClockSource;
+
+    internal LoopFrameSchedule Frames => _frames ??= new LoopFrameSchedule(ClockSource?.Invoke() ?? TimeProvider.System);
+
+    /// <summary>Creates the schedule now when the host declared nothing yet, so the loop's arming is told its cause from the first frame.</summary>
+    internal void EnsureFrames() => _ = Frames;
+
+    /// <summary>
+    /// How often this window's time-driven content (a spinner, a minute label) needs a full frame for time's passing alone;
+    /// null for none, the default. Declared apart from <see cref="RequestRedraw()"/>: the loop arms the frame itself when it
+    /// falls due, paces it by what a full frame costs (at most 5 percent of a core, never slower than 10 s) and sleeps until
+    /// then, so a host needs no timer of its own. A loop that declares nothing waits as it always did.
+    /// </summary>
+    public TimeSpan? TimeDrivenInterval
+    {
+        get => _frames?.Schedule.TimeDrivenInterval;
+        set => Frames.Schedule.TimeDrivenInterval = value;
+    }
+
+    /// <summary>Declares time-driven content due <paramref name="delay"/> from now, or none when null (a settling frame a second after a loss). Drawn at the later of that time and the cost pace, and spent by the full frame that reaches it.</summary>
+    public void SetTimeDrivenDueIn(TimeSpan? delay)
+    {
+        if (delay is { } d)
+        {
+            Frames.Schedule.SetTimeDrivenDueIn(d);
+        }
+        else
+        {
+            Frames.Schedule.TimeDrivenDue = null;
+        }
+    }
+
+    /// <summary>
+    /// Declares a periodic tick: a clock on screen that repaints its own rectangle every <paramref name="period"/> (a second
+    /// when null). Where it was last painted is <see cref="TickRect"/>. The tick's frame is narrowed to that rectangle when
+    /// nothing else is owed, and full when its rectangle is not known.
+    /// </summary>
+    public void DeclareTick(TimeSpan? period = null) => Frames.DeclareTick(period);
+
+    /// <summary>Removes the tick; one already pending still makes its frame.</summary>
+    public void RemoveTick() => Frames.Schedule.RemoveTick();
+
+    /// <summary>Where the last frame painted the tick's content, in the surface's pixels; null when it painted none. Set by the host after it paints.</summary>
+    public RectF32? TickRect { get; set; }
+
+    /// <summary>Whether the frame in flight, or the last one committed to, was owed to the tick alone: a host may paint its clock rather than the window.</summary>
+    public bool FrameIsTickAlone => _frames?.Schedule.FrameIsTickAlone == true;
+
+    /// <summary>What the frame schedule did since the counts were last taken, then starts them over: for a log line every few seconds. Frames drawn full and narrowed are counted from what the renderer did (<see cref="VkRenderer.LastFrameWasPartial"/>), not from what was decided.</summary>
+    public FrameScheduleCounts TakeFrameScheduleCounts() => Frames.TakeCounts();
 
     /// <summary>
     /// How long the loop may leave <see cref="CheckNeedsRedraw"/> unasked while this window owes no frame and nothing
@@ -852,7 +953,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
 
     /// <summary>
     /// Whether a frame is already owed to this window: armed by an event the loop dispatched (input a handler took, an
-    /// expose, a resize, a restore), by <see cref="RequestRedraw"/>, by an earlier <see cref="CheckNeedsRedraw"/> whose
+    /// expose, a resize, a restore), by <see cref="RequestRedraw()"/>, by an earlier <see cref="CheckNeedsRedraw"/> whose
     /// frame has not been drawn yet (paced, minimised, in a recovery backoff), or by the loop itself (a frame that ran
     /// out of vertex ring).
     /// </summary>
