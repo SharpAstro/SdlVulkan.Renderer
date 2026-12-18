@@ -81,11 +81,11 @@ public sealed class SlugProbeSmokeTests(OffscreenGpuFixture gpu)
     {
         Assert.SkipWhen(gpu.Context is null, "no Vulkan ICD on this host");
 
-        var rasterizer = new DIR.Lib.ManagedFontRasterizer();
+        var rasterizer = new ManagedFontRasterizer();
         DIR.Lib.SlugGlyphBlob Encode(string font, int codepoint)
         {
-            var gid = rasterizer.ResolveGlyphIdentity(font, new System.Text.Rune(codepoint), -1, DIR.Lib.GlyphMapHint.Auto).Gid;
-            new DIR.Lib.SlugGlyphEncoder().TryEncode(rasterizer, font, new DIR.Lib.GlyphIdentity(gid, null), out var blob)
+            var gid = rasterizer.ResolveGlyphIdentity(font, new System.Text.Rune(codepoint), -1, GlyphMapHint.Auto).Gid;
+            new DIR.Lib.SlugGlyphEncoder().TryEncode(rasterizer, font, new GlyphIdentity(gid, null), out var blob)
                 .ShouldBeTrue();
             return blob;
         }

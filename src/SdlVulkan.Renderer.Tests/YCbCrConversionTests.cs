@@ -175,7 +175,7 @@ public sealed class YCbCrConversionTests(OffscreenGpuFixture gpu)
         var frames = 0;
         while (texture.MeasuredPeak is null && frames < 10)
         {
-            renderer.BeginOffscreenFrame(new DIR.Lib.RGBAColor32(0, 0, 0, 255)).ShouldBeTrue();
+            renderer.BeginOffscreenFrame(new RGBAColor32(0, 0, 0, 255)).ShouldBeTrue();
             if (texture.IsUploaded) renderer.DrawHdrImage(texture, 0f, 0f, width, height, HdrPrimaries.Bt2020, 2000f);
             renderer.EndOffscreenFrame();
             ctx.WaitOffscreenFrameComplete();
@@ -224,7 +224,7 @@ public sealed class YCbCrConversionTests(OffscreenGpuFixture gpu)
             ctx.QueueTextureUpload(dropped);
             for (var frame = 0; frame < 4; frame++)
             {
-                renderer.BeginOffscreenFrame(new DIR.Lib.RGBAColor32(0, 0, 0, 255)).ShouldBeTrue();
+                renderer.BeginOffscreenFrame(new RGBAColor32(0, 0, 0, 255)).ShouldBeTrue();
                 renderer.DrawHdrImage(kept, 0f, 0f, width, height, HdrPrimaries.Bt2020, 1000f);
                 if (frame == 0)
                 {

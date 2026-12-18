@@ -60,8 +60,16 @@
     <None Include="buildTransitive/fetch-ios-frameworks.sh" Pack="true" PackagePath="buildTransitive/fetch-ios-frameworks.sh" />
   </ItemGroup>
 
+  <!-- DIR.Lib 13.0 moved the raster types to SharpAstro.Raster and the glyph rasterizer (and GlyphMapHint) to SharpAstro.Fonts. -->
+  <ItemGroup>
+    <Using Include="SharpAstro.Raster" />
+    <Using Include="SharpAstro.Fonts.Rendering" />
+    <Using Include="SharpAstro.Fonts.Tables.Cmap" />
+  </ItemGroup>
+
   <!--
-    DIR.Lib (rendering primitives + font rasterization) is referenced via
+    DIR.Lib (widgets, layout and the renderer base; its raster types and glyph rasterizer come from SharpAstro.Raster
+    and SharpAstro.Fonts through it) is referenced via
     ProjectReference when a sibling working copy exists, so iteration can
     happen in-tree. CI / package builds without the sibling fall through
     to PackageReference automatically.

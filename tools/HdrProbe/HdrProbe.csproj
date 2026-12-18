@@ -29,6 +29,13 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+  <!-- DIR.Lib 13.0 moved the raster types to SharpAstro.Raster and the glyph rasterizer (and GlyphMapHint) to SharpAstro.Fonts. -->
+  <ItemGroup>
+    <Using Include="SharpAstro.Raster" />
+    <Using Include="SharpAstro.Fonts.Rendering" />
+    <Using Include="SharpAstro.Fonts.Tables.Cmap" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj" />
   </ItemGroup>

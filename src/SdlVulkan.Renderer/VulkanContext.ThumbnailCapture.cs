@@ -235,7 +235,7 @@ public sealed unsafe partial class VulkanContext
     /// isn't ready, a previous capture is still in flight, or (w,h) exceeds the allocated capacity.
     /// </summary>
     public bool BeginThumbnailCapturePass(VkCommandBuffer cmd, uint w, uint h,
-        DIR.Lib.RGBAColor32 clearColor)
+        RGBAColor32 clearColor)
     {
         if (!_thumbTargetReady || _thumbPending || _thumbReady) return false;
         if (w == 0 || h == 0 || w > _thumbTargetW || h > _thumbTargetH) return false;

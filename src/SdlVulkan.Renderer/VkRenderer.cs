@@ -539,7 +539,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Begins a new frame. Must be called before any draw calls.
     /// Returns false if the swapchain needs recreation (caller should resize and retry).
     /// </summary>
-    public bool BeginFrame(DIR.Lib.RGBAColor32 clearColor)
+    public bool BeginFrame(RGBAColor32 clearColor)
     {
         LastPreFlushMs = 0;
         LastPreRenderPassMs = 0;
@@ -677,7 +677,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// so draws land at cached-layer scale. MUST be called from the OnPreRenderPass hook (before the
     /// main render pass) and bracketed by <see cref="EndCachedLayer"/>.
     /// </summary>
-    public bool BeginCachedLayer(uint w, uint h, DIR.Lib.RGBAColor32 clearColor)
+    public bool BeginCachedLayer(uint w, uint h, RGBAColor32 clearColor)
     {
         if (_currentCmd == VkCommandBuffer.Null || _inCachedLayer) return false;
         if (!Surface.BeginCachedLayerPass(_currentCmd, w, h, clearColor)) return false;
@@ -750,7 +750,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <summary>
     /// Opens a region of the current pass in which visibility is decided by depth rather than draw
     /// order: clears the depth attachment over the rect, clips to it, and maps the clip space of the
-    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, DIR.Lib.RGBAColor32, System.Numerics.Vector3)"/> calls that follow onto it. The rect is in the same coordinates as every
+    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, RGBAColor32, System.Numerics.Vector3)"/> calls that follow onto it. The rect is in the same coordinates as every
     /// 2D draw (content space, through <see cref="ContentTransform"/>). Pair with
     /// <see cref="EndMeshRegion"/>. Returns false and opens nothing when no pass is being recorded, a
     /// region is already open, or the rect misses the area this pass may paint — the caller then draws
@@ -764,7 +764,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// to draw from the start.</para>
     /// </summary>
     /// <remarks>
-    /// The clear is why this is a bracket rather than a flag on <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, DIR.Lib.RGBAColor32, System.Numerics.Vector3)"/>. Depth is
+    /// The clear is why this is a bracket rather than a flag on <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, RGBAColor32, System.Numerics.Vector3)"/>. Depth is
     /// cleared once at pass start, so a single model needs nothing more; a second model on the same
     /// frame would otherwise be tested against the first's depth and lose wherever the first was
     /// nearer, even where their rects only meet on screen. Clearing per region makes each model's
@@ -835,7 +835,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// position(3) + normal(3) per vertex, in triangle-list order; <paramref name="mvp"/> is 16 floats,
     /// column-major, taking the mesh to clip space, where [-1,1]² is the region's rect and depth runs
     /// [0,1] near to far. <paramref name="lightDirection"/> is in the mesh's own space, the direction TO
-    /// the light. No highlight: <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, DIR.Lib.RGBAColor32, System.Numerics.Vector3, System.Numerics.Vector3, float)"/>
+    /// the light. No highlight: <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, RGBAColor32, System.Numerics.Vector3, System.Numerics.Vector3, float)"/>
     /// adds one.
     /// </summary>
     /// <remarks>
@@ -844,18 +844,18 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// 2D draws is painter's: a fill drawn after the region paints over the model.
     /// </remarks>
     public void DrawMesh(ReadOnlySpan<float> vertices, ReadOnlySpan<float> mvp,
-        DIR.Lib.RGBAColor32 color, System.Numerics.Vector3 lightDirection)
+        RGBAColor32 color, System.Numerics.Vector3 lightDirection)
         => DrawMesh(vertices, mvp, color, lightDirection, System.Numerics.Vector3.Zero, 0f);
 
     /// <summary>
-    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, DIR.Lib.RGBAColor32, System.Numerics.Vector3)"/>
+    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, RGBAColor32, System.Numerics.Vector3)"/>
     /// with a Blinn-Phong highlight added on top of the diffuse shade: <paramref name="specular"/> is its
     /// colour (linear 0-1 per channel, so it doubles as its strength) and <paramref name="shininess"/> the
     /// exponent; zero or less draws none. The highlight assumes the light travels with the eye (a
     /// headlamp), where the half vector is the light direction itself.
     /// </summary>
     public void DrawMesh(ReadOnlySpan<float> vertices, ReadOnlySpan<float> mvp,
-        DIR.Lib.RGBAColor32 color, System.Numerics.Vector3 lightDirection,
+        RGBAColor32 color, System.Numerics.Vector3 lightDirection,
         System.Numerics.Vector3 specular, float shininess)
     {
         if (!_inMeshRegion || _pipelines?.Mesh is null) return;
@@ -870,7 +870,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     }
 
     /// <summary>
-    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, DIR.Lib.RGBAColor32, System.Numerics.Vector3, System.Numerics.Vector3, float)"/>
+    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, RGBAColor32, System.Numerics.Vector3, System.Numerics.Vector3, float)"/>
     /// from a buffer the caller keeps (<see cref="CreatePersistentVertexBuffer"/>), so a model drawn
     /// frame after frame is uploaded once rather than copied through the frame's vertex ring each
     /// time: only the camera, colour and light change between frames, and those are push constants.
@@ -879,7 +879,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// overload's). The buffer must outlive every frame in flight that draws from it.
     /// </summary>
     public void DrawMesh(Vortice.Vulkan.VkBuffer buffer, ulong byteOffset, uint vertexCount, ReadOnlySpan<float> mvp,
-        DIR.Lib.RGBAColor32 color, System.Numerics.Vector3 lightDirection,
+        RGBAColor32 color, System.Numerics.Vector3 lightDirection,
         System.Numerics.Vector3 specular, float shininess)
     {
         if (!_inMeshRegion || _pipelines?.Mesh is null) return;
@@ -888,7 +888,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     }
 
     private void DrawMeshFrom(Vortice.Vulkan.VkBuffer buffer, ulong byteOffset, uint vertexCount, ReadOnlySpan<float> mvp,
-        DIR.Lib.RGBAColor32 color, System.Numerics.Vector3 lightDirection,
+        RGBAColor32 color, System.Numerics.Vector3 lightDirection,
         System.Numerics.Vector3 specular, float shininess)
     {
 
@@ -959,7 +959,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <see cref="BeginOffscreenFrame"/>'s, rather than assumed white: a consumer rendering a dark page
     /// gets ink that inverts over a sheet that does not, which reads as a bug in the ink.
     /// </param>
-    public bool BeginThumbnailCapture(uint w, uint h, DIR.Lib.RGBAColor32 clearColor)
+    public bool BeginThumbnailCapture(uint w, uint h, RGBAColor32 clearColor)
     {
         if (_currentCmd == VkCommandBuffer.Null || _inThumbnailCapture) return false;
         if (!Surface.BeginThumbnailCapturePass(_currentCmd, w, h, clearColor)) return false;
@@ -1019,7 +1019,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// atlas + pre-render-pass callbacks as the swapchain path so consumers (VectorPageRenderer
     /// etc.) don't need to know which mode they're in.
     /// </summary>
-    public bool BeginOffscreenFrame(DIR.Lib.RGBAColor32 clearColor)
+    public bool BeginOffscreenFrame(RGBAColor32 clearColor)
     {
         LastPreFlushMs = 0;
         LastPreRenderPassMs = 0;
@@ -1207,7 +1207,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// compare against THIS so their split stays in lockstep with the tier-select.</summary>
     public float SdfLargeTierMinPx => _sdfLargeTierMinPx > 0f ? _sdfLargeTierMinPx : SdfBaseRasterSize;
 
-    public override void FillRectangle(in RectInt rect, DIR.Lib.RGBAColor32 fillColor)
+    public override void FillRectangle(in RectInt rect, RGBAColor32 fillColor)
     {
         if (_pipelines is null) return;
 
@@ -1246,7 +1246,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     // render-thread only, like _rectScratch.
     private readonly List<float> _polyScratch = new();
 
-    public override void FillRectangles(ReadOnlySpan<(RectInt Rect, DIR.Lib.RGBAColor32 Color)> rectangles)
+    public override void FillRectangles(ReadOnlySpan<(RectInt Rect, RGBAColor32 Color)> rectangles)
     {
         if (_pipelines is null || rectangles.IsEmpty) return;
 
@@ -1310,7 +1310,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// arrowhead costs a dozen draws instead of one, and anything taller (a filled chart area, a
     /// polygon) scales with its height where this stays flat.
     /// </remarks>
-    public override void DrawTriangles(ReadOnlySpan<float> vertices, DIR.Lib.RGBAColor32 color)
+    public override void DrawTriangles(ReadOnlySpan<float> vertices, RGBAColor32 color)
     {
         if (_pipelines is null || vertices.Length < 6) return;
 
@@ -1338,7 +1338,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// NOTE: this builds its own screen-space projection inline and does NOT honour
     /// <see cref="ContentTransform"/> (tiled/paged capture runs at the surface's native orientation).
     /// </summary>
-    public void DrawTrianglesTransformed(ReadOnlySpan<float> vertices, DIR.Lib.RGBAColor32 color,
+    public void DrawTrianglesTransformed(ReadOnlySpan<float> vertices, RGBAColor32 color,
         float originX, float originY, float scale)
     {
         if (_pipelines is null || vertices.Length < 6) return;
@@ -1379,7 +1379,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// No frame-allocator usage — the buffer is pre-uploaded and reused across frames.
     /// </summary>
     public void DrawPersistentTriangles(Vortice.Vulkan.VkBuffer buffer, uint byteOffset, uint vertexCount,
-        DIR.Lib.RGBAColor32 color, float originX, float originY, float scale,
+        RGBAColor32 color, float originX, float originY, float scale,
         VkPipeline? pipelineOverride = null)
     {
         if (_pipelines is null || vertexCount < 3) return;
@@ -1423,7 +1423,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// which covers a round join, so a polyline that is round-capped and round-joined needs nothing but
     /// its segments. False draws the bare quads, the same six vertices a segment always had.</param>
     public void DrawPersistentStrokes(Vortice.Vulkan.VkBuffer buffer, uint byteOffset, uint segmentCount,
-        DIR.Lib.RGBAColor32 color, float originX, float originY, float scale, float halfWidth, bool roundCaps = false)
+        RGBAColor32 color, float originX, float originY, float scale, float halfWidth, bool roundCaps = false)
     {
         if (_pipelines is null || segmentCount < 1) return;
 
@@ -1461,7 +1461,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Draws stroke segments via the StrokePipeline with a custom origin and scale.
     /// Segment data is 4 floats each (P0.xy, P1.xy); each segment is one instance of the 6-vertex quad.
     /// </summary>
-    public void DrawStrokeSegments(ReadOnlySpan<float> segmentData, DIR.Lib.RGBAColor32 color,
+    public void DrawStrokeSegments(ReadOnlySpan<float> segmentData, RGBAColor32 color,
         float originX, float originY, float scale, float halfWidth)
     {
         if (_pipelines is null || segmentData.Length < 4) return;
@@ -1920,7 +1920,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Pre-warms a glyph in the font atlas so it's available in the current frame's flush.
     /// Call this from OnPreFlush to avoid 1-frame text flicker when font sizes change.
     /// </summary>
-    public void PreWarmGlyph(string fontPath, float fontSize, System.Text.Rune character, int charCode = -1, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto)
+    public void PreWarmGlyph(string fontPath, float fontSize, System.Text.Rune character, int charCode = -1, GlyphMapHint hint = GlyphMapHint.Auto)
     {
         _fontAtlas?.GetGlyph(fontPath, fontSize, character, charCode: charCode, hint: hint);
     }
@@ -1946,8 +1946,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </para>
     /// </summary>
     public void DrawSingleGlyph(string fontPath, float fontSize, System.Text.Rune character,
-        int charCode, DIR.Lib.RGBAColor32 color, float inkX, float inkY,
-        float rotation = 0f, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        int charCode, RGBAColor32 color, float inkX, float inkY,
+        float rotation = 0f, GlyphMapHint hint = GlyphMapHint.Auto,
         float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null) return;
@@ -2023,8 +2023,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Use this when the caller provides baseline coordinates (e.g., PDF.Lib parser).
     /// </summary>
     public void DrawGlyphAtBaseline(string fontPath, float fontSize, System.Text.Rune character,
-        int charCode, DIR.Lib.RGBAColor32 color, float baselineX, float baselineY,
-        float rotation = 0f, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        int charCode, RGBAColor32 color, float baselineX, float baselineY,
+        float rotation = 0f, GlyphMapHint hint = GlyphMapHint.Auto,
         float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null) return;
@@ -2045,7 +2045,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Begins a glyph batch. All subsequent AddBatchedGlyph/AddBatchedGlyphAtBaseline calls
     /// accumulate vertex data contiguously. Call EndGlyphBatch to issue a single draw call.
     /// </summary>
-    public void BeginGlyphBatch(DIR.Lib.RGBAColor32 color)
+    public void BeginGlyphBatch(RGBAColor32 color)
     {
         _glyphBatchActive = true;
         _glyphBatchIsSdf = false;
@@ -2061,7 +2061,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <paramref name="fontSize"/>, which drives the edge-softness push constant — callers must
     /// end the batch and begin a new one when fontSize changes.
     /// </summary>
-    public void BeginSdfGlyphBatch(DIR.Lib.RGBAColor32 color, float fontSize, bool allowLargeTier = true)
+    public void BeginSdfGlyphBatch(RGBAColor32 color, float fontSize, bool allowLargeTier = true)
     {
         _glyphBatchActive = true;
         _glyphBatchIsSdf = true;
@@ -2095,7 +2095,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public void AddBatchedGlyph(string fontPath, float fontSize, System.Text.Rune character,
         int charCode, float inkX, float inkY,
-        float rotation = 0f, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        float rotation = 0f, GlyphMapHint hint = GlyphMapHint.Auto,
         float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null || !_glyphBatchActive) return;
@@ -2189,7 +2189,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public void AddBatchedGlyphAtBaseline(string fontPath, float fontSize, System.Text.Rune character,
         int charCode, float baselineX, float baselineY,
-        float rotation = 0f, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        float rotation = 0f, GlyphMapHint hint = GlyphMapHint.Auto,
         bool xIsInkLeft = false, float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null || !_glyphBatchActive) return;
@@ -2266,7 +2266,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public void AddBatchedSdfGlyph(string fontPath, System.Text.Rune character, int charCode,
         float inkX, float inkY, float rotation = 0f,
-        DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto, float xScale = 1f)
+        GlyphMapHint hint = GlyphMapHint.Auto, float xScale = 1f)
     {
         if (_pipelines is null || _sdfFontAtlas is null || !_glyphBatchActive || !_glyphBatchIsSdf) return;
 
@@ -2433,7 +2433,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public void AddBatchedSdfGlyphAtBaseline(string fontPath, System.Text.Rune character, int charCode,
         float baselineX, float baselineY, float rotation = 0f,
-        DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        GlyphMapHint hint = GlyphMapHint.Auto,
         bool xIsInkLeft = false, float xScale = 1f)
     {
         if (_pipelines is null || _sdfFontAtlas is null || !_glyphBatchActive || !_glyphBatchIsSdf) return;
@@ -2503,7 +2503,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// since every glyph is in the one storage buffer. A glyph the store has not encoded yet is skipped and the frame
     /// reported dirty (<see cref="FontAtlasDirty"/>), so the host draws it a frame later; the rest of the batch draws.
     /// </summary>
-    public void BeginSlugGlyphBatch(DIR.Lib.RGBAColor32 color, float fontSize)
+    public void BeginSlugGlyphBatch(RGBAColor32 color, float fontSize)
     {
         _glyphBatchActive = true;
         _glyphBatchIsSdf = false;
@@ -2524,7 +2524,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public void AddBatchedSlugGlyphAtBaseline(string fontPath, System.Text.Rune character, int charCode,
         float baselineX, float baselineY, float rotation = 0f,
-        DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto,
+        GlyphMapHint hint = GlyphMapHint.Auto,
         bool xIsInkLeft = false, float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null || !_glyphBatchActive || !_glyphBatchIsSlug) return;
@@ -2542,11 +2542,11 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         bool xIsInkLeft = false, float xScale = 1f)
     {
         if (_pipelines is null || _fontAtlas is null || !_glyphBatchActive || !_glyphBatchIsSlug) return;
-        AddBatchedSlugGlyph(fontPath, new DIR.Lib.GlyphIdentity(gid, type1Name),
+        AddBatchedSlugGlyph(fontPath, new GlyphIdentity(gid, type1Name),
             baselineX, baselineY, rotation, xIsInkLeft, xScale);
     }
 
-    private void AddBatchedSlugGlyph(string fontPath, DIR.Lib.GlyphIdentity identity,
+    private void AddBatchedSlugGlyph(string fontPath, GlyphIdentity identity,
         float baselineX, float baselineY, float rotation, bool xIsInkLeft, float xScale)
     {
         // A miss answers false at once and queues the encode: skip this glyph only. The store's HasPending keeps the
@@ -2778,7 +2778,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     {
         instance[..SlugInstanceFloats].Clear();
         if (_pipelines is null || _fontAtlas is null) return SlugGlyphLayout.Blank;
-        if (!SlugGlyphStore.TryGet(fontPath, new DIR.Lib.GlyphIdentity(gid, type1Name), out var glyph))
+        if (!SlugGlyphStore.TryGet(fontPath, new GlyphIdentity(gid, type1Name), out var glyph))
             return SlugGlyphLayout.Pending;
         if (glyph.IsEmpty) return SlugGlyphLayout.Blank;
 
@@ -2821,7 +2821,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// old buffer from a new one, so nothing here guards it).</para>
     /// </summary>
     public void DrawPersistentSlugGlyphs(Vortice.Vulkan.VkBuffer buffer, uint byteOffset, uint glyphCount,
-        DIR.Lib.RGBAColor32 color, float originX, float originY, float scale)
+        RGBAColor32 color, float originX, float originY, float scale)
     {
         if (_pipelines is null || glyphCount == 0 || _slugGlyphStore is not { } store) return;
 
@@ -2973,7 +2973,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <see cref="Trim"/> never matches one after it, so the same check lays the glyphs out again after a trim.
     /// </summary>
     public void DrawPersistentSdfGlyphs(Vortice.Vulkan.VkBuffer buffer, uint byteOffset, uint glyphCount,
-        int atlasPage, bool largeTier, DIR.Lib.RGBAColor32 color, float originX, float originY, float scale)
+        int atlasPage, bool largeTier, RGBAColor32 color, float originX, float originY, float scale)
     {
         var atlas = largeTier ? _sdfFontAtlasLarge : _sdfFontAtlas;
         if (_pipelines is null || atlas is null || glyphCount == 0 || (uint)atlasPage >= (uint)atlas.PageCount)
@@ -3062,7 +3062,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// Mirror of <see cref="PreWarmGlyph"/> for the SDF atlas.
     /// </summary>
     public void PreWarmSdfGlyph(string fontPath, float fontSize, System.Text.Rune character,
-        int charCode = -1, DIR.Lib.GlyphMapHint hint = DIR.Lib.GlyphMapHint.Auto)
+        int charCode = -1, GlyphMapHint hint = GlyphMapHint.Auto)
     {
         _sdfFontAtlas?.GetGlyph(fontPath, fontSize, character, charCode: charCode, hint: hint);
     }
@@ -3091,7 +3091,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// the per-glyph SDF distance-field computation is the expensive part and parallelizes
     /// well (4x on a 4-core box for typical architectural pages).
     /// </summary>
-    public void PreWarmSdfGlyphBatch(IReadOnlyList<(string Font, System.Text.Rune Character, int CharCode, DIR.Lib.GlyphMapHint Hint)> keys)
+    public void PreWarmSdfGlyphBatch(IReadOnlyList<(string Font, System.Text.Rune Character, int CharCode, GlyphMapHint Hint)> keys)
     {
         _sdfFontAtlas?.PreRasterizeBatch(keys);
     }
@@ -3112,7 +3112,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// — eliminating even first-time pop-in on a fresh page. When the large tier is disabled these
     /// fall back to the base atlas, since without a tier those glyphs draw from it (so single-tier
     /// hosts still prewarm every visible glyph exactly as before).</summary>
-    public void PreWarmSdfGlyphBatchLarge(IReadOnlyList<(string Font, System.Text.Rune Character, int CharCode, DIR.Lib.GlyphMapHint Hint)> keys)
+    public void PreWarmSdfGlyphBatchLarge(IReadOnlyList<(string Font, System.Text.Rune Character, int CharCode, GlyphMapHint Hint)> keys)
         => (_sdfFontAtlasLarge ?? _sdfFontAtlas)?.PreRasterizeBatch(keys);
 
     public void PreWarmSdfGlyphBatchByGidLarge(IReadOnlyList<(string Font, uint Gid, string? Type1Name)> keys)
@@ -3252,7 +3252,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// GPU-efficient line drawing: computes a rotated quad (2 triangles) from the
     /// line endpoints and submits via the FlatPipeline in a single draw call.
     /// </summary>
-    public override void DrawLine(float x0, float y0, float x1, float y1, DIR.Lib.RGBAColor32 color, int thickness = 1)
+    public override void DrawLine(float x0, float y0, float x1, float y1, RGBAColor32 color, int thickness = 1)
     {
         if (_pipelines is null) return;
 
@@ -3275,7 +3275,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// one-<see cref="DrawLine"/>-per-segment loop (N draws). Geometry is identical to calling
     /// <see cref="DrawLine"/> per consecutive pair; no join handling (matches the base contract).
     /// </summary>
-    public override void DrawPolyline(ReadOnlySpan<(float X, float Y)> points, DIR.Lib.RGBAColor32 color, int thickness = 1)
+    public override void DrawPolyline(ReadOnlySpan<(float X, float Y)> points, RGBAColor32 color, int thickness = 1)
     {
         if (_pipelines is null || points.Length < 2) return;
 
@@ -3293,7 +3293,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// continuity), matching the base <c>DrawLineDashed</c> semantics. Degrades to
     /// <see cref="DrawPolyline"/> when either length is non-positive.
     /// </summary>
-    public override void DrawPolylineDashed(ReadOnlySpan<(float X, float Y)> points, DIR.Lib.RGBAColor32 color,
+    public override void DrawPolylineDashed(ReadOnlySpan<(float X, float Y)> points, RGBAColor32 color,
         float dashLength, float gapLength, int thickness = 1)
     {
         if (_pipelines is null || points.Length < 2) return;
@@ -3362,7 +3362,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     }
 
     // One draw of the line boxes AppendLineBox accumulated.
-    private void DrawLineBoxes(ReadOnlySpan<float> vertices, DIR.Lib.RGBAColor32 color)
+    private void DrawLineBoxes(ReadOnlySpan<float> vertices, RGBAColor32 color)
     {
         if (_pipelines is null || vertices.Length < 6 * LineBoxFloatsPerVertex) return;
         var api = Surface.DeviceApi;
@@ -3382,7 +3382,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         api.vkCmdDraw(_currentCmd, (uint)(vertices.Length / LineBoxFloatsPerVertex), 1, 0, 0);
     }
 
-    public override void DrawRectangle(in RectInt rect, DIR.Lib.RGBAColor32 strokeColor, int strokeWidth)
+    public override void DrawRectangle(in RectInt rect, RGBAColor32 strokeColor, int strokeWidth)
     {
         if (_pipelines is null) return;
 
@@ -3426,7 +3426,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         dst[at + 10] = x0; dst[at + 11] = y1;
     }
 
-    public override void FillEllipse(in RectInt rect, DIR.Lib.RGBAColor32 fillColor)
+    public override void FillEllipse(in RectInt rect, RGBAColor32 fillColor)
     {
         // DIR.Lib's one rect-to-corners expansion, so this backend and WebGL cannot each pick their own.
         var (c00, c10, c11, c01) = EllipseCorners(rect);
@@ -3457,7 +3457,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <param name="c01">Image of local (-1,+1).</param>
     public override void FillEllipse((float X, float Y) c00, (float X, float Y) c10,
                                      (float X, float Y) c11, (float X, float Y) c01,
-                                     DIR.Lib.RGBAColor32 fillColor)
+                                     RGBAColor32 fillColor)
         => EllipseQuad(c00, c10, c11, c01, fillColor, strokeWidth: 0f);
 
     /// <summary>
@@ -3469,7 +3469,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     private void EllipseQuad((float X, float Y) c00, (float X, float Y) c10,
                              (float X, float Y) c11, (float X, float Y) c01,
-                             DIR.Lib.RGBAColor32 color, float strokeWidth)
+                             RGBAColor32 color, float strokeWidth)
     {
         if (_pipelines is null) return;
 
@@ -3524,7 +3524,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// circle rather than inverting the arc.
     /// </para>
     /// </summary>
-    public override void FillRoundedRectangle(in RectInt rect, DIR.Lib.RGBAColor32 fillColor, float cornerRadius)
+    public override void FillRoundedRectangle(in RectInt rect, RGBAColor32 fillColor, float cornerRadius)
     {
         if (_pipelines is null) return;
 
@@ -3577,7 +3577,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// <summary>
     /// GPU-efficient ellipse outline via the EllipsePipeline ring shader.
     /// </summary>
-    public override void DrawEllipse(in RectInt rect, DIR.Lib.RGBAColor32 strokeColor, float strokeWidth)
+    public override void DrawEllipse(in RectInt rect, RGBAColor32 strokeColor, float strokeWidth)
         => DrawEllipseOutline(rect, strokeColor, strokeWidth);
 
     /// <summary>
@@ -3587,7 +3587,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// semi-axis while WebGL derived its own from the SHORTER, so the same call drew two different
     /// rings; with the rule on the abstraction there is nothing left to derive.
     /// </summary>
-    public void DrawEllipseOutline(in RectInt rect, DIR.Lib.RGBAColor32 strokeColor, float strokeWidth)
+    public void DrawEllipseOutline(in RectInt rect, RGBAColor32 strokeColor, float strokeWidth)
     {
         var (c00, c10, c11, c01) = EllipseCorners(rect);
         DrawEllipse(c00, c10, c11, c01, strokeColor, strokeWidth);
@@ -3600,7 +3600,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </remarks>
     public override void DrawEllipse((float X, float Y) c00, (float X, float Y) c10,
                                      (float X, float Y) c11, (float X, float Y) c01,
-                                     DIR.Lib.RGBAColor32 strokeColor, float strokeWidth)
+                                     RGBAColor32 strokeColor, float strokeWidth)
     {
         if (strokeWidth <= 0f) return;
         EllipseQuad(c00, c10, c11, c01, strokeColor, strokeWidth);
@@ -3626,7 +3626,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// </summary>
     public static void WriteEllipseInstance(Span<float> dst, (float X, float Y) centre,
                                             (float X, float Y) semiAxisU, (float X, float Y) semiAxisV,
-                                            float strokeWidth, DIR.Lib.RGBAColor32 color)
+                                            float strokeWidth, RGBAColor32 color)
     {
         dst[0] = centre.X;      dst[1] = centre.Y;
         dst[2] = semiAxisU.X;   dst[3] = semiAxisU.Y;
@@ -3638,7 +3638,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
 
     /// <summary>
     /// Draws every ellipse in <paramref name="instances"/> in ONE call — the bulk counterpart of
-    /// <see cref="FillEllipse(in RectInt, DIR.Lib.RGBAColor32)"/>, for when there are hundreds or
+    /// <see cref="FillEllipse(in RectInt, RGBAColor32)"/>, for when there are hundreds or
     /// thousands of them and a call apiece would be the cost rather than the shading.
     /// </summary>
     /// <remarks>
@@ -3680,7 +3680,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     }
 
     public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize,
-        DIR.Lib.RGBAColor32 fontColor, in RectInt layout, TextAlign horizAlignment = TextAlign.Center,
+        RGBAColor32 fontColor, in RectInt layout, TextAlign horizAlignment = TextAlign.Center,
         TextAlign vertAlignment = TextAlign.Near)
     {
         if (_pipelines is null || _sdfFontAtlas is null || text.IsEmpty)
@@ -3933,7 +3933,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         _pushConstants[15] = 1f;
     }
 
-    private void SetColor(DIR.Lib.RGBAColor32 color)
+    private void SetColor(RGBAColor32 color)
     {
         _pushConstants[16] = color.Red / 255f;
         _pushConstants[17] = color.Green / 255f;

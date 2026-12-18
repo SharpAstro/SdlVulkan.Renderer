@@ -15,7 +15,7 @@
     against another source tree: export the base (git archive) and pass its library project with the build property
     RendererProject (a dash p, the name, an equals sign and the path to that tree's
     src/SdlVulkan.Renderer/SdlVulkan.Renderer.csproj), and an output folder of your own. The scene uses only API that
-    exists before the HDR work, so it builds against either tree.
+    exists before the HDR work, so it builds against either tree, but only a tree on DIR.Lib 13 or later (the Using items below name the 13.0 namespaces).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -29,6 +29,13 @@
     <!-- Which tree's library to measure: this one unless a path is given. -->
     <RendererProject Condition="'$(RendererProject)' == ''">$(MSBuildThisFileDirectory)..\..\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj</RendererProject>
   </PropertyGroup>
+
+  <!-- DIR.Lib 13.0 moved the raster types to SharpAstro.Raster and the glyph rasterizer (and GlyphMapHint) to SharpAstro.Fonts. -->
+  <ItemGroup>
+    <Using Include="SharpAstro.Raster" />
+    <Using Include="SharpAstro.Fonts.Rendering" />
+    <Using Include="SharpAstro.Fonts.Tables.Cmap" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="$(RendererProject)" />
