@@ -31,11 +31,27 @@ Rules:
   `RequestRedraw()`, a resize, an expose) makes it full.
 - The loop owns a view's damage only once a cause stated a rectangle on it; that first owned frame is full, and from then every
   full frame is marked full. A view that never states one keeps the damage it set itself.
-- Time-driven frames cost at most a twentieth of a core (`MaxTimeDrivenShare`, read from the processor time of full frames),
-  stretched up to 10 s (`SlowestForCost`). A change and the tick are never held back. The loop sleeps until the next timed need.
+- A pointer move a handler took is narrowed only to a rectangle that handler stated while the move was dispatched, the debug
+  inspector's `move` included; a move whose handler stated none is full, whatever was stated before it.
+- Time-driven frames cost at most a twentieth of a core (`MaxTimeDrivenShare`, read as the process's processor time over the
+  250 ms after a full frame begins), stretched up to 10 s (`SlowestForCost`). The reading is process-wide, so in a multi-window
+  app another window's frames count too and can only slow the pace. A change and the tick are never held back. The loop
+  sleeps until the next timed need.
+- `RequestRedraw()` may still be called from any thread: its full cause is a flag the loop tells the schedule as it commits to
+  a frame, on its own thread. `RequestRedraw(RectF32)` and the declarations are for the loop's thread.
 - What stays a host's: its intervals and what its clock paints (`TickRect` is set by the host after it paints).
 
-Tests: `FrameScheduleTests` (the type, on a fake clock) and `LoopFrameScheduleTests` (the loop's wiring).
+**A narrowed frame now clears its region to the frame's clear colour before it is painted**, as a full frame clears the whole
+image (`vkCmdClearAttachments` in the load pass). It used to load the region and leave it, so a host's frame blended over the
+last one's pixels: harmless under an opaque fill, but on a transparent window (a premultiplied swapchain, a layered window)
+or under a host whose background is the clear colour, old text stayed under new and a translucent panel darkened with every
+narrowed frame. This applies to every partial frame, the loop's and a host's own `AddFrameDamage`; a host that paints its
+whole frame scissored to the region, as the damage path asks, sees no change but the fix.
+
+Tests: `FrameScheduleTests` (the type, on a fake clock), `LoopFrameScheduleTests` (the loop's rules, then the same rules
+through a view with no window: a stated rectangle, `RequestRedraw()`, a check, a press, the setter, a pointer move with and
+without a stated rectangle, the caret, motion), `InspectorPointerSourceTests.Move_IsNarrowedOnlyToARectangleItsOwnHandlerStated`
+and `LayeredWindowFrameTests.APartialFrame_ClearsItsRegionToTheClearColour_SoNoInkOfTheFrameBeforeStays`.
 
 ## 9.1
 

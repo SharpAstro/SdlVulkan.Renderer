@@ -141,6 +141,22 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     }
 
     /// <summary>
+    /// <see cref="DispatchPointerMove"/>, with the frame schedule told what the move changed: the rectangle a handler stated
+    /// (<see cref="RequestRedraw(RectF32)"/>) during this dispatch, or the whole window for a move a handler took without
+    /// stating one. A rectangle stated outside the dispatch is not the move's. Arms no frame: the caller does that for a
+    /// move a handler took (<see cref="ArmForPointerMove"/>). Every move a frame is owed for goes through here, the real
+    /// ones and the inspector's <c>move</c>.
+    /// </summary>
+    internal bool DispatchPointerMoveTellingFrames(float x, float y, InputModifier mods = InputModifier.None,
+        PointerSource source = PointerSource.Mouse)
+    {
+        _frames?.BeginPointerMove();
+        var consumed = DispatchPointerMove(x, y, mods, source);
+        _frames?.EndPointerMove(consumed);
+        return consumed;
+    }
+
+    /// <summary>
     /// Fan a button release out to <see cref="OnMouseUp"/> + <see cref="OnPointerInput"/>. The release
     /// coordinates are real (SDL's button-up event carries X/Y; only the legacy <see cref="OnMouseUp"/>
     /// signature drops them). Returns consumed (legacy <see cref="OnMouseUp"/> is void, so only
@@ -352,8 +368,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
                     {
                         MouseX = step.X;
                         MouseY = step.Y;
-                        _frames?.BeginPointerMove();
-                        if (DispatchPointerMove(step.X, step.Y, mods, PointerSourceMap.Of(step.Source)))
+                        if (DispatchPointerMoveTellingFrames(step.X, step.Y, mods, PointerSourceMap.Of(step.Source)))
                         {
                             // Every move a handler took owes a frame, and frame pacing (NextFrameDueTimestamp) is the one
                             // thing that sets its rate: all the moves of a refresh fold into the frame drawn at its end.
@@ -611,8 +626,7 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// frame nothing else is owed for is known as such (<see cref="RedrawPendingForPointerMoveAlone"/>).</summary>
     internal void ArmForPointerMove()
     {
-        // Stated only when a handler named its rectangle during this dispatch (RequestRedraw(RectF32)); else full.
-        _frames?.EndPointerMove(consumed: true);
+        // What the move changed was told to the schedule as it was dispatched (DispatchPointerMoveTellingFrames).
         if (!_needsRedraw)
         {
             _needsRedraw = true;
@@ -865,7 +879,40 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
 
     /// <summary>Requests a redraw of this window on the next loop iteration. The cause cannot say what it changed, so the
     /// frame repaints the whole window.</summary>
-    public void RequestRedraw() => NeedsRedraw = true;
+    /// <remarks>Any thread may call it (a load that finished on a worker, the debug inspector's <see cref="DebugInspector.Poke"/>),
+    /// as before; it does not wake a loop parked in its wait (<see cref="SdlEventLoop.Wake"/> does). The frame schedule is not
+    /// thread-safe, so the full cause is not told to it here: it is a flag the loop takes as it commits to a frame
+    /// (<see cref="CommitFrame"/>), and a request that comes after that take is the next frame's. Told straight to the schedule
+    /// from another thread, a cause lost to the frame being committed would let the next frame be narrowed to a rectangle
+    /// stated after it, and the request's change would not be drawn. <see cref="RequestRedraw(RectF32)"/> is for the loop's
+    /// thread only.</remarks>
+    public void RequestRedraw()
+    {
+        // The flag first: a loop that sees the frame armed then finds its cause. NeedsRedraw's setter is not used, since it
+        // tells the schedule itself.
+        Interlocked.Exchange(ref _fullRequested, 1);
+        _needsRedraw = true;
+        _pendingForPointerMoveAlone = false;
+        _pendingForTheLoopsOwnCause = true;
+    }
+
+    // A full cause asked for by RequestRedraw(), from any thread, not yet told to the schedule (1) or none (0).
+    private int _fullRequested;
+
+    /// <summary>
+    /// The loop commits to a frame: a full request since the last one (<see cref="RequestRedraw()"/>) is told to the schedule
+    /// first, on the loop's thread, then the schedule answers what the frame repaints (<see cref="LoopFrameSchedule.Commit"/>).
+    /// </summary>
+    internal LoopFrameSchedule.DamageAction CommitFrame(bool shuttingDown, out IReadOnlyList<RectF32> rectangles)
+    {
+        var frames = Frames;
+        if (Interlocked.Exchange(ref _fullRequested, 0) != 0)
+        {
+            frames.ArmFull();
+        }
+
+        return frames.Commit(TickRect, shuttingDown, out rectangles);
+    }
 
     /// <summary>
     /// Requests a redraw of this window whose cause knows the whole rectangle it changed, in the surface's pixels: what it

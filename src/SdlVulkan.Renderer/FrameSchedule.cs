@@ -29,7 +29,11 @@ namespace SdlVulkan.Renderer;
 /// the next frame has not begun), and only for FULL frames: a narrowed frame inside that window would be counted into the
 /// reading, so it drops the reading. It stretches the time-driven interval until those frames take no more than
 /// <see cref="MaxTimeDrivenShare"/> of one core, up to <see cref="SlowestForCost"/>; it asks nothing about which renderer
-/// runs, so a fast one never reaches the bound. A change and the tick are never held back. A time-driven frame of a tick's
+/// runs, so a fast one never reaches the bound. A change and the tick are never held back. The reading is the whole
+/// process's (by default <c>Environment.CpuUsage.TotalTime</c>), not this window's: in an app with several windows, another
+/// window's frames inside the window are counted too, and a narrowed frame of another window does not drop the reading, so
+/// a window's pace may be slower than its own frames need, never faster. A host that can read its own frames' processor
+/// time passes that reading instead. A time-driven frame of a tick's
 /// period or slower is drawn ON the tick's frame when a tick is declared, so the two are one frame where they would be two.
 /// </para>
 /// <para>
@@ -61,7 +65,9 @@ public sealed class FrameSchedule
     private long _lastTick;
     private bool _tickDeclared;
 
-    // The full frame whose cost is being read: when it began (0 for none) and the processor time then.
+    // The full frame whose cost is being read: whether one is, when it began and the processor time then. A flag of its own,
+    // since a timestamp of 0 is a time like any other to a TimeProvider.
+    private bool _readingCost;
     private long _costFrameAt;
     private TimeSpan _costFrameCpu;
     // What a full frame costs, in seconds of processor; 0 until one was read.
@@ -229,7 +235,7 @@ public sealed class FrameSchedule
             Consider(Math.Max(due, Plus(_lastFullFrame, PacedForCost(TimeSpan.Zero))));
         }
 
-        if (_costFrameAt != 0)
+        if (_readingCost)
         {
             Consider(Plus(_costFrameAt, CostWindow));
         }
@@ -321,7 +327,8 @@ public sealed class FrameSchedule
 
             // Its cost is read over the window after it; from nothing when the host does not say what the process used.
             var cpu = _processorTime();
-            _costFrameAt = cpu > TimeSpan.Zero ? now : 0;
+            _readingCost = cpu > TimeSpan.Zero;
+            _costFrameAt = now;
             _costFrameCpu = cpu;
             return _answer;
         }
@@ -335,7 +342,7 @@ public sealed class FrameSchedule
         }
 
         // A narrowed frame inside a full one's window would be counted into it: that reading is dropped.
-        _costFrameAt = 0;
+        _readingCost = false;
         return _answer;
     }
 
@@ -436,13 +443,13 @@ public sealed class FrameSchedule
     // loading as the window opens) lands in a window too, and may slow the pace only if it keeps happening.
     private void ReadFrameCost(long now)
     {
-        if (_costFrameAt == 0 || _clock.GetElapsedTime(_costFrameAt, now) < CostWindow)
+        if (!_readingCost || _clock.GetElapsedTime(_costFrameAt, now) < CostWindow)
         {
             return;
         }
 
         var cpu = _processorTime();
-        _costFrameAt = 0;
+        _readingCost = false;
         if (cpu <= TimeSpan.Zero)
         {
             return;

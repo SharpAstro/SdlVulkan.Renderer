@@ -113,26 +113,46 @@ The rules:
   costs what a frame always cost.
 - The loop owns a view's damage only once a cause has stated a rectangle on it. That first owned frame is full, and from then
   on every full frame is marked full. A view that never states one keeps whatever damage it set itself.
-- Time-driven frames take at most a twentieth of a core, read from the processor time of the window's full frames, and are
-  never slower than 10 s. A change and the tick are never held back. With no timed work the loop waits as it always did.
+- A pointer move a handler took is narrowed only to a rectangle that handler stated while the move was dispatched; a move
+  whose handler stated none is full, whatever was stated before it.
+- Time-driven frames take at most a twentieth of a core, read as the process's processor time over the 250 ms after each
+  full frame begins, and are never slower than 10 s. The reading is the whole process's, so in an app with several windows
+  one window's frames count against another's pace: a window may be paced slower than its own frames need, never faster. A
+  change and the tick are never held back. With no timed work the loop waits as it always did.
+- `RequestRedraw()` may be called from any thread, as before (it does not wake a parked loop; `Wake()` does);
+  `RequestRedraw(RectF32)` and the declarations are for the loop's thread.
 - What stays the host's: its intervals, and what its clock paints.
+
+A narrowed frame paints its region exactly as a full frame would paint it: the region is cleared to the frame's clear colour
+first (a full frame clears the whole image), then the host paints its frame, scissored to the region, and every pixel
+outside it is kept. So a host whose background is the clear colour, or a transparent window whose backdrop is a clear to
+alpha 0, gets no ink of the frame before under the new one.
 
 What each kind of window gets:
 
-- **Plain swapchain (and a premultiplied swapchain on Dozen):** narrowed frames work. The region is repainted over the previous
-  image through the load pass, and premultiplied alpha blends over what the image already holds the same way.
-- **Layered window (Windows, no premultiplied alpha):** the frame draws into the context's own image, so a narrowed frame
-  repaints only its region there. The readback still copies the whole image and hands `UpdateLayeredWindow` all of it, so
-  the narrowing saves GPU work, not the readback, and the pixels outside the region are the previous frame's, kept.
-- **MSAA context:** there is no load pass (the multisample image is transient), so every frame is full whatever was stated.
-  The schedule still paces time-driven frames; it just cannot narrow them.
+- **Plain swapchain:** narrowed frames work. The load pass keeps the image, the region is cleared and repainted. A software
+  rasteriser's retained frame (`RetainsFrame`) also copies only what changed to the swapchain image.
+- **Premultiplied swapchain (a transparent window on a device that offers it, Mesa's Dozen on Windows):** narrowed frames
+  work, the same way. The region is cleared to the clear colour (alpha 0 for a see-through backdrop) before it is painted, so
+  a translucent panel is drawn over nothing, as in a full frame, and does not darken frame after frame, and text that changed
+  leaves no old glyphs behind.
+- **Layered window (Windows, a transparent window whose device offers no premultiplied alpha):** narrowed frames work. The
+  frame draws into the context's own image, and a narrowed frame clears and repaints only its region there. The readback
+  still copies the whole image and hands `UpdateLayeredWindow` all of it, so the narrowing saves the drawing, not the
+  readback or the hand-over.
+- **Opaque swapchain on a transparent window (no premultiplied alpha off Windows, or a hard-edged companion made with an
+  ordinary context):** as a plain swapchain.
+- **MSAA context:** the multisample image is transient and cannot be reloaded, so the multisampled pass has no load pass and
+  every frame is full whatever was stated. A frame drawn at one sample (`VkRenderer.SingleSampleMainPass`) loads the
+  swapchain image itself and is narrowed like any other. The schedule paces time-driven frames either way.
 - **HDR frame:** the composite redraws the whole swapchain image, so an HDR frame is painted in full. Stated rectangles are
   accepted and ignored.
 - **A window that drives `VkRenderer.BeginFrame` from its own loop (pilot-buddy's `BuddyHost`):** use `FrameSchedule` directly.
   Tell it causes, ask `IsFrameOwed()` and `NextTimedNeed()` for when to draw, and before each `BeginFrame` call
   `FrameSchedule.Declare(renderer, schedule.BeginFrame())`, which adds one damage rectangle per answer and marks every
   full frame full. That last part is required: the damage is kept per swapchain image, and a full frame that records nothing
-  leaves the others stale.
+  leaves the others stale. Its narrowed frames then get what its kind of window gets above (pilot-buddy's companion is a
+  transparent window: a premultiplied swapchain or a layered window, both narrowed with the region cleared first).
 
 ## Headless / offscreen rendering
 

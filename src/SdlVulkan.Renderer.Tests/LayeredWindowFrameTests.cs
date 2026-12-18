@@ -173,6 +173,46 @@ public sealed class LayeredWindowFrameTests(OffscreenGpuFixture gpu)
         PixelAt(frame, 40, 30).ShouldBe(((byte)255, (byte)0, (byte)0, (byte)255), "outside it: the frame before");
     }
 
+    [Fact]
+    public void APartialFrame_ClearsItsRegionToTheClearColour_SoNoInkOfTheFrameBeforeStays()
+    {
+        // A transparent window's backdrop is its clear colour, alpha 0. A narrowed frame that loaded its region and left it
+        // would draw this frame's ink over the last one's: the old ink would stay where nothing covers it now, and a
+        // translucent fill would grow more opaque with every narrowed frame (the loop narrows a tick or a stated rectangle).
+        if (gpu.Context is not { } shared)
+        {
+            Assert.Skip("Vulkan runtime not available on this host");
+            return;
+        }
+
+        var window = new StandInWindow(64, 48);
+        using var ctx = VulkanContext.CreateLayeredForSharedDevice(shared.GraphicsDevice, window);
+        using var renderer = new VkRenderer(ctx, 64, 48);
+
+        // Ink in the region: an opaque square where the next frame draws nothing, and a translucent one where it draws the
+        // same again; and ink outside it, which the narrowed frame must keep.
+        renderer.BeginFrame(Transparent).ShouldBeTrue();
+        renderer.FillRectangle(Rect(0, 0, 16, 16), OpaqueGreen);
+        renderer.FillRectangle(Rect(16, 0, 32, 16), HalfRed);
+        renderer.FillRectangle(Rect(40, 24, 64, 48), OpaqueBlue);
+        renderer.EndFrame();
+        var full = window.Frames[^1];
+        var halfRedOverNothing = PixelAt(full, 24, 8);
+
+        renderer.AddFrameDamage(0, 0, 32, 16);
+        renderer.BeginFrame(Transparent).ShouldBeTrue();
+        renderer.FillRectangle(Rect(16, 0, 32, 16), HalfRed);
+        renderer.FillRectangle(Rect(40, 24, 64, 48), OpaqueGreen);
+        renderer.EndFrame();
+
+        ctx.LastFrameWasPartial.ShouldBeTrue("the damage confined the frame");
+        var narrowed = window.Frames[^1];
+        PixelAt(narrowed, 8, 8).ShouldBe(((byte)0, (byte)0, (byte)0, (byte)0), "the old square is gone: the region was cleared");
+        PixelAt(narrowed, 24, 8).ShouldBe(halfRedOverNothing, "the translucent fill is drawn over the clear, not over itself");
+        PixelAt(narrowed, 52, 36).ShouldBe(((byte)255, (byte)0, (byte)0, (byte)255), "outside the region: the frame before");
+        PixelAt(narrowed, 36, 8).ShouldBe(((byte)0, (byte)0, (byte)0, (byte)0), "outside the region and never inked");
+    }
+
     // The swapchain path's depth shape, which has no headless test of its own: a layered context runs the
     // same BeginFrame, framebuffers, load pass and recreation as a swapchain one, over an image of its own.
     private static float[] Quad(float z) =>

@@ -359,10 +359,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
         set => Primary.OnPenSeen = value;
     }
 
-    /// <summary>Requests a redraw on the next iteration for all windows.</summary>
+    /// <summary>Requests a redraw on the next iteration for all windows, each in full (<see cref="SdlWindowView.RequestRedraw()"/>).</summary>
     public void RequestRedraw()
     {
-        foreach (var v in _viewList) v.NeedsRedraw = true;
+        foreach (var v in _viewList) v.RequestRedraw();
     }
 
     /// <summary>Stops the event loop. Safe to call from any callback.</summary>
@@ -594,8 +594,10 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                 // Owed only after a frame that painted motion (IsMoving is raised while painting and read here); a
                 // failed frame keeps the redraw RenderView armed, and a paused or trimmed window owes none, so it cannot
                 // spin. NextFrameDueTimestamp paces it at the display interval.
-                // (A frame RenderView left armed keeps its own full cause; motion is told as Moving, itself full.)
-                if (!v.NeedsRedraw && MotionPacing.NeedsRedrawAfter(drawn, false, frameUi)) v.ArmForMotion();
+                // Motion is told as Moving, itself full, whether or not something already armed the next frame: a frame the
+                // paint armed with a stated rectangle alone (RequestRedraw(RectF32)) would otherwise be narrowed while a
+                // spinner moves, and its step would show a frame late. A frame RenderView left armed keeps its own full cause.
+                if (MotionPacing.NeedsRedrawAfter(drawn, false, frameUi)) v.ArmForMotion();
                 if (drawn)
                 {
                     renderedAny = true;
@@ -641,7 +643,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     // host never stated a rectangle, so a host that narrows in OnBeforeFrame keeps working.
     private void ApplyFrameSchedule(SdlWindowView v)
     {
-        switch (v.Frames.Commit(v.TickRect, shuttingDown: !_running, out var rectangles))
+        switch (v.CommitFrame(shuttingDown: !_running, out var rectangles))
         {
             case LoopFrameSchedule.DamageAction.Full:
                 v.Renderer.MarkFullFrameDamage();

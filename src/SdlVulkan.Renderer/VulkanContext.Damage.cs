@@ -151,12 +151,39 @@ public sealed unsafe partial class VulkanContext
         _renderPassBegun = true;
         LastFrameSingleSampled = single;
 
+        // The region is cleared to the frame's clear colour, as a full frame clears the whole image, so a narrowed frame
+        // paints its region exactly as a full frame would and keeps every pixel outside it. Loaded and left, the region
+        // would hold the last frame's ink under this one's: harmless under a host's opaque fill, but over a transparent
+        // backdrop (a premultiplied swapchain, a layered window) or a host that leaves the clear colour as its background,
+        // old text stays under new text and a translucent panel darkens with every narrowed frame.
+        ClearRegion(cmd, region, clearR, clearG, clearB, clearA);
+
         VkViewport viewport = new(0, 0, SwapchainWidth, SwapchainHeight, 0, 1);
         DeviceApi.vkCmdSetViewport(cmd, 0, viewport);
         DeviceApi.vkCmdSetScissor(cmd, 0, region);
 
         LastFrameWasPartial = true;
         LastFrameRegion = region;
+    }
+
+    // Clears colour attachment 0 over the frame's region, inside the load pass just begun (the region is its render area,
+    // which a clear rectangle must lie within). An empty region has nothing to clear, and a clear rectangle may not be empty.
+    private void ClearRegion(VkCommandBuffer cmd, VkRect2D region, float r, float g, float b, float a)
+    {
+        if (region.extent.width == 0 || region.extent.height == 0)
+        {
+            return;
+        }
+
+        VkClearAttachment attachment = new() { aspectMask = VkImageAspectFlags.Color, colorAttachment = 0 };
+        attachment.clearValue.color = new VkClearColorValue(r, g, b, a);
+        VkClearRect rect = new()
+        {
+            rect = region,
+            baseArrayLayer = 0,
+            layerCount = 1
+        };
+        DeviceApi.vkCmdClearAttachments(cmd, 1, &attachment, 1, &rect);
     }
 
     private VkRect2D ClampToSwapchain(float rx, float ry, float rw, float rh)
