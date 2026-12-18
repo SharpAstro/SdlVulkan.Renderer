@@ -13,6 +13,13 @@
          project was outside its scope and had to opt out of central management and pin inline. -->
   </PropertyGroup>
 
+  <!-- DIR.Lib 13.0 moved the raster types to SharpAstro.Raster and the glyph rasterizer (and GlyphMapHint) to SharpAstro.Fonts. -->
+  <ItemGroup>
+    <Using Include="SharpAstro.Raster" />
+    <Using Include="SharpAstro.Fonts.Rendering" />
+    <Using Include="SharpAstro.Fonts.Tables.Cmap" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />

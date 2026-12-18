@@ -9,8 +9,8 @@ namespace SdrFrameBench;
 
 /// <summary>
 /// One fixed SDR UI scene on a headless offscreen context, timed: see SdrFrameBench.csproj for what it prints and how to
-/// run it against another source tree. Uses only API that exists before the HDR work, so it builds against either side
-/// of a before/after.
+/// run it against another source tree. Uses only API that exists before the HDR work, so it builds against renderer trees
+/// on DIR.Lib 13 or later only (the Using items in the csproj name the 13.0 namespaces).
 /// </summary>
 internal static class Program
 {

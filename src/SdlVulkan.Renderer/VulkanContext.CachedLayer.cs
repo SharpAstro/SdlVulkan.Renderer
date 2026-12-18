@@ -302,7 +302,7 @@ public sealed unsafe partial class VulkanContext
     /// and records nothing if the targets are not ready, a pass is already open, or (w,h) exceeds the
     /// allocated capacity.
     /// </summary>
-    public bool BeginCachedLayerPass(VkCommandBuffer cmd, uint w, uint h, DIR.Lib.RGBAColor32 clearColor)
+    public bool BeginCachedLayerPass(VkCommandBuffer cmd, uint w, uint h, RGBAColor32 clearColor)
     {
         if (!_layerTargetReady || _inLayerPass) return false;
         if (w == 0 || h == 0 || w > _layerTargetW || h > _layerTargetH) return false;
