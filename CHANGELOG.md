@@ -7,6 +7,14 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.3
+
+**Dependencies only: SharpAstro.DIR 14.5 and SharpAstro.Png 4.7.** DIR.Lib 14.5 takes SharpAstro.Fonts 3.2, whose
+`SmoothRasterizer` is an adapter over SharpAstro.Raster's `PolygonRasterizer` (SharpAstro/Fonts.Lib#54), so text, colour
+glyphs and icons are drawn by the one scan converter the org keeps. The Codecs floor rises to 4.7 with it, and Png moves
+there too. Fonts.Lib measured 8 of 654,468 covered glyph pixels one level off over 3,014 glyphs, every bitmap the same
+size and place.
+
 ## 9.2
 
 **A frame schedule: the loop narrows each frame to what its causes changed, and paces time-driven frames by their cost**
