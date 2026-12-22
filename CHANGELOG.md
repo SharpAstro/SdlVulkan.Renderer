@@ -7,6 +7,29 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.4
+
+**A mesh region draws three more kinds of thing: see-through triangles, edges, and triangles with a picture on them**. Each
+is drawn between `BeginMeshRegion` and `EndMeshRegion`, sorts by the depth of what the region has already drawn, and does
+nothing where no region is open. Additive: `DrawMesh` and every existing pipeline are unchanged.
+
+- **`DrawBlendedMesh`: triangles that let what is behind them through.** `DrawMesh` draws an opaque surface: a colour whose alpha is
+  below 255 replaced what was there, alpha included, and left a hole in a cached layer that is blended over the window later.
+  See-through surfaces have to be drawn back to front, and across all of them, so a corner has a colour and an opacity of its own
+  (`BlendedMeshVertex`, 24 bytes) and the triangles are drawn in the order of an index list. The caller sorts. The corners may stay
+  in a buffer, so a turn sends indices alone. Depth is tested and not written: draw what is solid first. A corner can carry a share
+  of the depth bias, so that surfaces which would each have had a bias of their own still do in one draw. One without a direction is
+  not lit: a helper drawn into the model, such as a cutting plane, keeps the colour it was given.
+- **`DrawMeshEdges`: lines as wide as the caller says, in pixels, between two points of the model.** One 32-byte instance each
+  (`MeshEdge`), cut where they pass the near end, and drawn a depth bias nearer so that an edge shows on the surface it bounds. An
+  edge may carry the normals of the two faces that meet in it: with `isOutline` it is drawn only where one of them faces the viewer
+  and the other does not, so an outline follows a turning model with no work on the CPU.
+- **`DrawTexturedMesh`: triangles with a picture**, lit as `DrawMesh` lights them, the picture multiplied by a colour. A texel that
+  is as good as clear is left out, depth included.
+- The three pipelines are built when one of them is first used. The per-frame ring buffer may now hold indices as well as vertices.
+
+`MeshRegionKindsTests` holds each of them against pixels.
+
 ## 9.3
 
 **Dependencies only: SharpAstro.DIR 14.5 and SharpAstro.Png 4.7.** DIR.Lib 14.5 takes SharpAstro.Fonts 3.2, whose
