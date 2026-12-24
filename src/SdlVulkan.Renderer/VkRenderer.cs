@@ -998,14 +998,22 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         Span<float> pc = stackalloc float[VkMeshPipeline.PushConstantFloats];
         WriteMeshConstants(pc, mvp, material, light, isSeeThrough);
         var layout = Surface.GraphicsDevice.DescriptorSetLayout;
-        BindPipeline(mesh.Textured(layout, isSeeThrough ? VkMeshPipeline.MeshPass.Nearest : VkMeshPipeline.MeshPass.Solid));
+        var pass = FirstPass(vertexCount, isSeeThrough);
+        BindPipeline(mesh.Textured(layout, pass));
         Surface.DeviceApi.vkCmdBindDescriptorSets(_currentCmd, VkPipelineBindPoint.Graphics, mesh.TexturedLayout, 0, 1, &picture, 0, null);
         BindMeshVertices(mesh.TexturedLayout, pc, buffer, byteOffset);
         Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
-        if (!isSeeThrough) return;
+        if (pass != VkMeshPipeline.MeshPass.Nearest) return;
         BindPipeline(mesh.Textured(layout, VkMeshPipeline.MeshPass.Over));
         Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
     }
+
+    /// <summary>
+    /// The pass a mesh is drawn in, or the first of the two of a see-through one. One triangle cannot lie over itself, and takes one: a
+    /// model made of thousands of them, each a mesh with a colour of its own, would else change the pipeline twice for each.
+    /// </summary>
+    private static VkMeshPipeline.MeshPass FirstPass(uint vertexCount, bool isSeeThrough)
+        => !isSeeThrough ? VkMeshPipeline.MeshPass.Solid : vertexCount == 3 ? VkMeshPipeline.MeshPass.Once : VkMeshPipeline.MeshPass.Nearest;
 
     private void BindMeshVertices(VkPipelineLayout layout, ReadOnlySpan<float> constants, Vortice.Vulkan.VkBuffer buffer, ulong byteOffset)
     {
@@ -1025,9 +1033,10 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         // Through the bind cache, so a model of many parts binds the pipeline once; the 2D draw that
         // follows the region rebinds its own through the same cache.
         var mesh = _pipelines!.Mesh!;
-        BindPipeline(mesh.Of(isSeeThrough ? VkMeshPipeline.MeshPass.Nearest : VkMeshPipeline.MeshPass.Solid));
+        var pass = FirstPass(vertexCount, isSeeThrough);
+        BindPipeline(mesh.Of(pass));
         mesh.Draw(_currentCmd, pc, buffer, byteOffset, vertexCount);
-        if (!isSeeThrough) return;
+        if (pass != VkMeshPipeline.MeshPass.Nearest) return;
         BindPipeline(mesh.Of(VkMeshPipeline.MeshPass.Over));
         Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
     }

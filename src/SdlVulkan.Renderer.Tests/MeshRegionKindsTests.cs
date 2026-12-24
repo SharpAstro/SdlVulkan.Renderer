@@ -116,6 +116,60 @@ public sealed partial class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         });
     }
 
+    /// <summary>
+    /// A see-through triangle by itself is drawn in one pass, and looks as it does in a mesh with another: over what is behind it, over
+    /// one that was drawn in its very plane, before one that is drawn behind it later, and hidden by a solid in front of it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OneSeeThroughTriangleIsDrawnAsAMeshIs(bool hasPicture)
+    {
+        if (gpu.Context is not { } ctx) { Skip(); return; }
+
+        using var white = Plain(ctx, White);
+        var (alone, inAMesh) = (Draw(isAlone: true), Draw(isAlone: false));
+        ShouldBeNear(PixelAt(alone, 8, Centre), (128, 0, 127, 255));
+        ShouldBeNear(PixelAt(alone, 24, Centre), (64, 128, 63, 255));
+        ShouldBeNear(PixelAt(alone, 40, Centre), (128, 0, 127, 255));
+        ShouldBeNear(PixelAt(alone, 60, Centre), (255, 255, 255, 255));
+        alone.ShouldBe(inAMesh);
+
+        byte[] Draw(bool isAlone) => InRegion(ctx, renderer =>
+        {
+            renderer.DrawMesh(Solid(0.9f), Identity, Blue, Light);
+            renderer.DrawMesh(Strip(0.75f, 1f, 0.1f), Identity, White, Light);
+            Triangle(renderer, -1f, 1f, 0.5f, HalfRed, isAlone);
+            Triangle(renderer, -0.5f, 0f, 0.5f, new RGBAColor32(0, 255, 0, 128), isAlone);
+            Triangle(renderer, 0f, 0.5f, 0.7f, new RGBAColor32(0, 255, 0, 128), isAlone);
+        });
+
+        // A triangle that covers the strip from left to right, beside itself left and right for a mesh of two.
+        void Triangle(VkRenderer renderer, float left, float right, float z, RGBAColor32 color, bool isAlone)
+        {
+            float[] corners = hasPicture ? WithPicture(z, Vector3.UnitZ) : Solid(z);
+            var each = corners.Length / 6;
+            corners = corners[..(3 * each)];
+            Vector2[] at = [new(left, -9f), new(right, 0f), new(left, 9f)];
+            for (var i = 0; i < 3; i++) (corners[i * each], corners[i * each + 1]) = (at[i].X, at[i].Y);
+            if (!isAlone)
+            {
+                var beside = (float[])corners.Clone();
+                for (var i = 0; i < 3; i++) beside[i * each] += 9f;
+                corners = [.. corners, .. beside];
+            }
+            if (hasPicture) renderer.DrawTexturedMesh(corners, white.DescriptorSet, Identity, MeshMaterial.Of(color), Lamp, isSeeThrough: true);
+            else DrawPane(renderer, corners, color);
+        }
+
+        static float[] Strip(float left, float right, float z)
+        {
+            var corners = Solid(z);
+            for (var i = 0; i < corners.Length; i += 6) corners[i] = corners[i] < 0f ? left : right;
+            return corners;
+        }
+    }
+
     [Fact]
     public void ASeeThroughMeshKeptInABufferIsDrawnFromItsPlaceInIt()
     {
