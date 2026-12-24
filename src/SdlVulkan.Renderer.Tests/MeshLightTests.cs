@@ -1,0 +1,113 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using DIR.Lib;
+using Shouldly;
+using Xunit;
+
+namespace SdlVulkan.Renderer.Tests;
+
+/// <summary>What of a mesh's light and pictures is worked out before a device is asked.</summary>
+public sealed class MeshLightTests
+{
+    private const float Close = 1e-5f;
+
+    [Fact]
+    public void HalfWayIsBetweenTheLampAndTheViewer()
+    {
+        var light = new MeshLight(new Vector3(0f, 7f, 0f), new Vector3(0f, 0f, 0.01f));
+        light.ToLamp.ShouldBe(Vector3.UnitY);
+        Vector3.Distance(light.Halfway, Vector3.Normalize(new Vector3(0f, 1f, 1f))).ShouldBeLessThan(Close);
+        light.Viewer.ShouldBe(new Vector4(0f, 0f, 1f, 0f));
+        light.IsFromBothSides.ShouldBeFalse();
+
+        new MeshLight(Vector3.UnitY, Vector3.UnitZ, seenFrom: new Vector3(3f, 4f, 5f)).Viewer.ShouldBe(new Vector4(3f, 4f, 5f, 1f));
+    }
+
+    /// <summary>Directions of any length, a very small model's among them, and those that are none: there is never one that is not a number.</summary>
+    [Theory]
+    [InlineData(1e-15f)]
+    [InlineData(1f)]
+    [InlineData(1e15f)]
+    public void ADirectionMayHaveAnyLength(float length)
+    {
+        var light = new MeshLight(length * new Vector3(0.6f, 0f, 0.8f), length * Vector3.UnitZ);
+        Vector3.Distance(light.ToLamp, new Vector3(0.6f, 0f, 0.8f)).ShouldBeLessThan(Close);
+        light.Halfway.Length().ShouldBeInRange(1f - Close, 1f + Close);
+    }
+
+    [Fact]
+    public void WithoutADirectionTheLampIsAtTheViewer()
+    {
+        foreach (var none in (Vector3[])[default, new(float.NaN), new(float.PositiveInfinity)])
+        {
+            var light = new MeshLight(none, Vector3.UnitX);
+            (light.ToLamp, light.Halfway).ShouldBe((Vector3.UnitX, Vector3.UnitX));
+            new MeshLight(none, none).ToLamp.ShouldBe(Vector3.UnitZ);
+        }
+    }
+
+    /// <summary>With the lamp straight behind the mesh there is no middle between the two: any direction at right angles to them will do.</summary>
+    [Fact]
+    public void ALampBehindTheMeshHasItsHighlightAtItsSide()
+    {
+        foreach (var toLamp in (Vector3[])[Vector3.UnitX, Vector3.UnitY, -Vector3.UnitZ])
+        {
+            var light = new MeshLight(toLamp, -toLamp);
+            Vector3.Dot(light.Halfway, toLamp).ShouldBeInRange(-Close, Close);
+            light.Halfway.Length().ShouldBeInRange(1f - Close, 1f + Close);
+        }
+    }
+
+    [Fact]
+    public void AColourIsAQuarterAmbientLight()
+    {
+        var made = MeshMaterial.Of(new RGBAColor32(255, 51, 0, 102), new Vector3(0.5f), 20f);
+        Vector3.Distance(made.Ambient, new Vector3(0.25f, 0.05f, 0f)).ShouldBeLessThan(Close);
+        Vector3.Distance(made.Diffuse, new Vector3(0.75f, 0.15f, 0f)).ShouldBeLessThan(Close);
+        (made.Specular, made.Shininess, made.Opacity).ShouldBe((new Vector3(0.5f), 20f, 0.4f));
+    }
+
+    // ---- A picture's smaller versions ----
+
+    private static byte[] Rgba(params (byte R, byte G, byte B, byte A)[] pixels) => [.. pixels.SelectMany(p => new[] { p.R, p.G, p.B, p.A })];
+
+    [Fact]
+    public void EachVersionHasTheMeansOfTheOneBefore()
+    {
+        var versions = VkTexture.WithSmallerVersions(Rgba((0, 0, 0, 255), (100, 0, 0, 255), (0, 40, 0, 255), (0, 0, 10, 255),
+            (100, 0, 0, 255), (202, 0, 0, 255), (0, 80, 0, 255), (0, 0, 0, 255)), 4, 2);
+
+        versions.Length.ShouldBe(4 * (8 + 2 + 1));
+        versions[32..].ShouldBe(Rgba((101, 0, 0, 255), (0, 30, 3, 255), (51, 15, 2, 255)));
+    }
+
+    /// <summary>What is clear lends an edge nothing of its colour, which nobody sees: a leaf cut out of white paper has no pale rim.</summary>
+    [Fact]
+    public void AClearPixelsColourDoesNotCount()
+    {
+        VkTexture.WithSmallerVersions(Rgba((200, 0, 0, 255), (255, 255, 255, 0), (255, 255, 255, 0), (255, 255, 255, 0)), 2, 2)[16..]
+            .ShouldBe(Rgba((200, 0, 0, 64)));
+        VkTexture.WithSmallerVersions(Rgba((200, 0, 0, 0), (100, 0, 0, 0)), 2, 1)[8..].ShouldBe(Rgba((150, 0, 0, 0)));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1)]
+    [InlineData(5, 3, 15 + 2 + 1)]
+    [InlineData(1, 8, 8 + 4 + 2 + 1)]
+    [InlineData(256, 256, 87381)]
+    public void AVersionIsHalfAsWideAndHighDownToOnePixel(int width, int height, int pixels)
+    {
+        var grey = Enumerable.Repeat((byte)77, 4 * width * height).ToArray();
+        var versions = VkTexture.WithSmallerVersions(grey, width, height);
+        versions.Length.ShouldBe(4 * pixels);
+        versions.AsSpan().IndexOfAnyExcept((byte)77).ShouldBe(-1);
+    }
+
+    [Fact]
+    public void APictureWithoutPixelsOrWithTooFewIsRefused()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => VkTexture.WithSmallerVersions([], 0, 4));
+        Should.Throw<ArgumentOutOfRangeException>(() => VkTexture.WithSmallerVersions(new byte[12], 2, 2));
+    }
+}

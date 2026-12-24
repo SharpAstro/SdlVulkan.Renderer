@@ -10,11 +10,12 @@ namespace SdlVulkan.Renderer;
 /// </summary>
 /// <remarks>
 /// <para>Held by <see cref="VkPipelineSet"/> beside the 2D pipelines, but a class of its own because it
-/// cannot share their layout: the shared push-constant range is 84 bytes and a 3D transform plus
-/// material needs 96, and the shared layout declares a combined-image-sampler set this shader has no
+/// cannot share their layout: the shared push-constant range is 84 bytes and a 3D transform with a
+/// material and a light needs 128, and the shared layout declares a combined-image-sampler set this shader has no
 /// use for.</para>
 /// <para>Three more kinds of draw stand beside it, each a pipeline of its own that is built the first time it
-/// is asked for: triangles that let what is behind them through (<see cref="Blended"/>), a mesh's edges as
+/// is asked for: triangles whose corners each have a material of their own, solid or letting what is behind them
+/// through (<see cref="ByCorner"/>), a mesh's edges as
 /// lines (<see cref="Edges"/>) and a mesh with a picture on it (<see cref="Textured"/>). They test depth
 /// against the lit mesh and each other as the lit mesh does; only the see-through ones write none.</para>
 /// <para>The one thing that makes these different from every other pipeline here is
@@ -25,10 +26,11 @@ namespace SdlVulkan.Renderer;
 public sealed unsafe class VkMeshPipeline : IDisposable
 {
     /// <summary>
-    /// Push-constant floats: <c>mat4 mvp</c> (16), <c>vec4 color</c> (4), <c>vec4 lightDir</c> (4),
-    /// <c>vec4 specular</c> (4: highlight rgb, then the exponent). 112 bytes, inside the 128 every device offers.
+    /// Push-constant floats: <c>mat4 mvp</c> (16), the diffuse colour and the opacity (4), the highlight and its power (4), where it is
+    /// seen from (4), and four packed numbers: the ambient colour, the direction to the lamp, that half way to the viewer, and the kind
+    /// of draw. 128 bytes, which every device offers and no more.
     /// </summary>
-    public const int PushConstantFloats = 28;
+    public const int PushConstantFloats = 32;
 
     /// <summary>Bytes per vertex: <c>vec3 position</c> + <c>vec3 normal</c>.</summary>
     public const uint VertexStride = 6 * sizeof(float);
@@ -43,9 +45,9 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     private readonly VkRenderPass _renderPass;
     private readonly VkSampleCountFlags _samples;
     private readonly VkPipelineCache _cache;
-    private VkPipeline _blended;
+    private VkPipeline _colored, _blended;
     private VkPipeline _edges;
-    private VkPipeline _textured;
+    private VkPipeline _textured, _texturedBlended;
     private VkPipelineLayout _texturedLayout;
 
     public VkPipeline Pipeline { get; }
@@ -63,22 +65,23 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     }
 
     /// <summary>
-    /// Triangles that let what is behind them through (<see cref="BlendedMeshVertex"/>): blended over what is drawn, tested
-    /// against its depth and leaving none of their own, so they hide nothing. In <see cref="Layout"/>.
+    /// Triangles whose corners each have a material of their own (<see cref="BlendedMeshVertex"/>), in <see cref="Layout"/>. With
+    /// <paramref name="isBlended"/> they let what is behind them through: blended over what is drawn, tested against its depth and
+    /// leaving none of their own, so they hide nothing.
     /// </summary>
-    public VkPipeline Blended
+    public VkPipeline ByCorner(bool isBlended)
     {
-        get
-        {
-            if (_blended != VkPipeline.Null) return _blended;
-            VkVertexInputBindingDescription binding = new(BlendedMeshVertex.Stride);
-            var attributes = stackalloc VkVertexInputAttributeDescription[3];
-            attributes[0] = new(0, VkFormat.R32G32B32Sfloat, 0);                   // position
-            attributes[1] = new(1, VkFormat.R16G16B16A16Snorm, 3 * sizeof(float)); // normal
-            attributes[2] = new(2, VkFormat.R8G8B8A8Unorm, 5 * sizeof(float));     // colour and opacity
-            return _blended = CreatePipeline(_deviceApi, _cache, _renderPass, _samples, Layout, "meshblend.vert", "meshblend.frag",
-                &binding, attributes, 3, isBlended: true);
-        }
+        ref var made = ref isBlended ? ref _blended : ref _colored;
+        if (made != VkPipeline.Null) return made;
+        VkVertexInputBindingDescription binding = new(BlendedMeshVertex.Stride);
+        var attributes = stackalloc VkVertexInputAttributeDescription[5];
+        attributes[0] = new(0, VkFormat.R32G32B32Sfloat, 0);                   // position
+        attributes[1] = new(1, VkFormat.R16G16B16A16Snorm, 3 * sizeof(float)); // normal
+        attributes[2] = new(2, VkFormat.R8G8B8A8Unorm, 5 * sizeof(float));     // diffuse colour and opacity
+        attributes[3] = new(3, VkFormat.R8G8B8A8Unorm, 6 * sizeof(float));     // ambient colour
+        attributes[4] = new(4, VkFormat.R8G8B8A8Unorm, 7 * sizeof(float));     // highlight and its power
+        return made = CreatePipeline(_deviceApi, _cache, _renderPass, _samples, Layout, "meshblend.vert", "meshblend.frag",
+            &binding, attributes, 5, isBlended);
     }
 
     /// <summary>A mesh's edges as lines, an instance each (<see cref="MeshEdge"/>). In <see cref="Layout"/>.</summary>
@@ -100,19 +103,21 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     /// <summary>
     /// The lit mesh with a picture on it, eight floats a vertex: position, normal and the picture's coordinate. In
     /// <see cref="TexturedLayout"/>, which takes the picture's set; <paramref name="setLayout"/> is what such a set is laid out by
-    /// (<see cref="VulkanDevice.DescriptorSetLayout"/>).
+    /// (<see cref="VulkanDevice.DescriptorSetLayout"/>). With <paramref name="isBlended"/> it is blended over what is drawn, tested
+    /// against its depth and leaving none of its own.
     /// </summary>
-    public VkPipeline Textured(VkDescriptorSetLayout setLayout)
+    public VkPipeline Textured(VkDescriptorSetLayout setLayout, bool isBlended)
     {
-        if (_textured != VkPipeline.Null) return _textured;
+        ref var made = ref isBlended ? ref _texturedBlended : ref _textured;
+        if (made != VkPipeline.Null) return made;
         if (_texturedLayout == VkPipelineLayout.Null) _texturedLayout = CreateLayout(_deviceApi, setLayout);
         VkVertexInputBindingDescription binding = new(TexturedVertexStride);
         var attributes = stackalloc VkVertexInputAttributeDescription[3];
         attributes[0] = new(0, VkFormat.R32G32B32Sfloat, 0);                 // position
         attributes[1] = new(1, VkFormat.R32G32B32Sfloat, 3 * sizeof(float)); // normal
         attributes[2] = new(2, VkFormat.R32G32Sfloat, 6 * sizeof(float));    // the picture's coordinate
-        return _textured = CreatePipeline(_deviceApi, _cache, _renderPass, _samples, _texturedLayout, "meshtex.vert", "meshtex.frag",
-            &binding, attributes, 3, isBlended: false);
+        return made = CreatePipeline(_deviceApi, _cache, _renderPass, _samples, _texturedLayout, "meshtex.vert", "meshtex.frag",
+            &binding, attributes, 3, isBlended);
     }
 
     /// <summary>The layout <see cref="Textured"/> is drawn with; null until it has been asked for.</summary>
@@ -280,8 +285,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
 
     /// <summary>
     /// Push the constants and draw one mesh. <paramref name="pushConstants"/> is
-    /// <see cref="PushConstantFloats"/> floats: a column-major mvp, then rgba, then the model-space
-    /// direction TO the light, then the highlight's rgb and exponent. The caller binds <see cref="Pipeline"/> first — <c>VkRenderer</c> does
+    /// <see cref="PushConstantFloats"/> floats, laid out as that says. The caller binds <see cref="Pipeline"/> first — <c>VkRenderer</c> does
     /// so through its bind cache, which is what lets a model of many parts bind once.
     /// </summary>
     public void Draw(VkCommandBuffer cmd, ReadOnlySpan<float> pushConstants,
@@ -303,9 +307,11 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     public void Dispose()
     {
         _deviceApi.vkDestroyPipeline(Pipeline);
+        if (_colored != VkPipeline.Null) _deviceApi.vkDestroyPipeline(_colored);
         if (_blended != VkPipeline.Null) _deviceApi.vkDestroyPipeline(_blended);
         if (_edges != VkPipeline.Null) _deviceApi.vkDestroyPipeline(_edges);
         if (_textured != VkPipeline.Null) _deviceApi.vkDestroyPipeline(_textured);
+        if (_texturedBlended != VkPipeline.Null) _deviceApi.vkDestroyPipeline(_texturedBlended);
         if (_texturedLayout != VkPipelineLayout.Null) _deviceApi.vkDestroyPipelineLayout(_texturedLayout);
         _deviceApi.vkDestroyPipelineLayout(Layout);
     }

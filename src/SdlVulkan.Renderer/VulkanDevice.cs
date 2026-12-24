@@ -89,6 +89,10 @@ public sealed unsafe partial class VulkanDevice : IDisposable
     /// samplers carry no per-image state.</summary>
     public VkSampler LinearClampSampler { get; }
 
+    /// <summary>The sampler of every picture that repeats past its edges and is seen from any distance
+    /// (<see cref="VkTexture.CreateTiled"/>): linear, also between its smaller versions.</summary>
+    internal VkSampler LinearRepeatSampler { get; }
+
     public VkDescriptorSetLayout DescriptorSetLayout { get; }
     public VkDescriptorSet DescriptorSet { get; }
     public VkPipelineLayout PipelineLayout { get; }
@@ -351,6 +355,19 @@ public sealed unsafe partial class VulkanDevice : IDisposable
         };
         deviceApi.vkCreateSampler(&samplerCI, null, out var sharedSampler).CheckResult();
         LinearClampSampler = sharedSampler;
+
+        VkSamplerCreateInfo tiledCI = new()
+        {
+            magFilter = VkFilter.Linear,
+            minFilter = VkFilter.Linear,
+            addressModeU = VkSamplerAddressMode.Repeat,
+            addressModeV = VkSamplerAddressMode.Repeat,
+            addressModeW = VkSamplerAddressMode.Repeat,
+            mipmapMode = VkSamplerMipmapMode.Linear,
+            maxLod = 1000.0f                                        // VK_LOD_CLAMP_NONE: every version there is.
+        };
+        deviceApi.vkCreateSampler(&tiledCI, null, out var tiledSampler).CheckResult();
+        LinearRepeatSampler = tiledSampler;
 
         CreatePipelineCache();
     }
@@ -1383,6 +1400,7 @@ public sealed unsafe partial class VulkanDevice : IDisposable
         if (_oneShotFence != VkFence.Null)
             DeviceApi.vkDestroyFence(_oneShotFence);
         DeviceApi.vkDestroySampler(LinearClampSampler);
+        DeviceApi.vkDestroySampler(LinearRepeatSampler);
         DeviceApi.vkDestroyPipelineLayout(PipelineLayout);
         DeviceApi.vkDestroyDescriptorSetLayout(DescriptorSetLayout);
         DeviceApi.vkDestroyPipelineLayout(MaskedPipelineLayout);

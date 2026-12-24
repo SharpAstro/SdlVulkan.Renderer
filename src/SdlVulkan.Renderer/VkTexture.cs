@@ -45,6 +45,9 @@ public sealed unsafe partial class VkTexture : IDisposable
     }
     private readonly long _imageBytes;
 
+    /// <summary>The image and its smaller versions, which follow it in the staging buffer.</summary>
+    private uint Levels { get; init; } = 1;
+
     /// <summary>True once the upload commands have been recorded and the staging buffer can be freed after submit.
     /// False again if the frame that carried the upload never reached the queue: the upload is then recorded
     /// into the next frame on its own, as long as the staging buffer is still held.</summary>
@@ -137,9 +140,79 @@ public sealed unsafe partial class VkTexture : IDisposable
     /// <see cref="VulkanDevice.SupportsBc1Textures"/> is true; elsewhere it throws.</param>
     public static VkTexture CreateDeferred(VulkanContext ctx, ReadOnlySpan<byte> pixelData, int width, int height,
         VkFormat format = VkFormat.B8G8R8A8Unorm)
+        => Create(ctx, pixelData, width, height, format, levels: 1, StagingBytes(format, width, height), ctx.LinearClampSampler);
+
+    /// <summary>
+    /// A texture of packed RGBA pixels that repeats past its edges and may be seen from any distance, for a picture on a mesh: it tiles a
+    /// wall, and from afar is taken from a smaller version of itself, without which the wall would flicker with single pixels. Uploaded as
+    /// <see cref="CreateDeferred"/>'s are.
+    /// </summary>
+    /// <param name="ctx">The context it is drawn in.</param>
+    /// <param name="versions">What <see cref="WithSmallerVersions"/> makes of the picture.</param>
+    /// <param name="width">How wide the picture itself is.</param>
+    /// <param name="height">How high it is.</param>
+    public static VkTexture CreateTiled(VulkanContext ctx, ReadOnlySpan<byte> versions, int width, int height)
+    {
+        var (levels, bytes) = SmallerVersions(width, height);
+        if (versions.Length != bytes)
+            throw new ArgumentException($"{versions.Length} bytes are not a picture of {width} x {height} with its smaller versions, which take {bytes}.", nameof(versions));
+        return Create(ctx, versions, width, height, VkFormat.R8G8B8A8Unorm, levels, bytes, ctx.GraphicsDevice.LinearRepeatSampler);
+    }
+
+    /// <summary>How many versions a picture has with those half as wide and high as the one before, down to a single pixel, and their bytes.</summary>
+    private static (uint Levels, long Bytes) SmallerVersions(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        var (levels, bytes) = (1u, 4L * width * height);
+        for (; width > 1 || height > 1; levels++)
+        {
+            (width, height) = (Math.Max(1, width / 2), Math.Max(1, height / 2));
+            bytes += 4L * width * height;
+        }
+        return (levels, bytes);
+    }
+
+    /// <summary>
+    /// A picture of packed RGBA pixels and behind it its smaller versions, for <see cref="CreateTiled"/>. No device is asked, so a worker
+    /// can make it. A pixel is the mean of the four it stands for, their colours by their opacity: what is clear lends nothing of a colour
+    /// that nobody sees to the edge beside it.
+    /// </summary>
+    public static byte[] WithSmallerVersions(ReadOnlySpan<byte> rgba, int width, int height)
+    {
+        var all = new byte[SmallerVersions(width, height).Bytes];
+        rgba[..checked(4 * width * height)].CopyTo(all);
+        var from = 0;
+        for (var (w, h) = (width, height); w > 1 || h > 1;)
+        {
+            var (smallW, smallH, to) = (Math.Max(1, w / 2), Math.Max(1, h / 2), from + 4 * w * h);
+            for (var y = 0; y < smallH; y++)
+                for (var x = 0; x < smallW; x++)
+                {
+                    int red = 0, green = 0, blue = 0, opacity = 0, plainRed = 0, plainGreen = 0, plainBlue = 0;
+                    for (var k = 0; k < 4; k++)
+                    {
+                        var at = from + 4 * (Math.Min(2 * y + k / 2, h - 1) * w + Math.Min(2 * x + k % 2, w - 1));
+                        int r = all[at], g = all[at + 1], b = all[at + 2], a = all[at + 3];
+                        (red, green, blue, opacity) = (red + r * a, green + g * a, blue + b * a, opacity + a);
+                        (plainRed, plainGreen, plainBlue) = (plainRed + r, plainGreen + g, plainBlue + b);
+                    }
+                    var pixel = all.AsSpan(to + 4 * (y * smallW + x), 4);
+                    (pixel[0], pixel[1], pixel[2]) = opacity > 0
+                        ? ((byte)((red + opacity / 2) / opacity), (byte)((green + opacity / 2) / opacity), (byte)((blue + opacity / 2) / opacity))
+                        : ((byte)((plainRed + 2) / 4), (byte)((plainGreen + 2) / 4), (byte)((plainBlue + 2) / 4));
+                    pixel[3] = (byte)((opacity + 2) / 4);
+                }
+            (from, w, h) = (to, smallW, smallH);
+        }
+        return all;
+    }
+
+    private static VkTexture Create(VulkanContext ctx, ReadOnlySpan<byte> pixelData, int width, int height,
+        VkFormat format, uint levels, long bytes, VkSampler sampler)
     {
         var api = ctx.DeviceApi;
-        var bufferSize = (ulong)StagingBytes(format, width, height);
+        var bufferSize = (ulong)bytes;
         if (IsBc1(format) && !ctx.GraphicsDevice.SupportsBc1Textures)
             throw new NotSupportedException(
                 $"{format} needs the device's textureCompressionBC feature; check VulkanDevice.SupportsBc1Textures first.");
@@ -175,7 +248,7 @@ public sealed unsafe partial class VkTexture : IDisposable
             imageType = VkImageType.Image2D,
             format = format,
             extent = new VkExtent3D((uint)width, (uint)height, 1),
-            mipLevels = 1,
+            mipLevels = levels,
             arrayLayers = 1,
             samples = VkSampleCountFlags.Count1,
             tiling = VkImageTiling.Optimal,
@@ -199,13 +272,12 @@ public sealed unsafe partial class VkTexture : IDisposable
         var viewCI = new VkImageViewCreateInfo(
             image, VkImageViewType.Image2D, format,
             VkComponentMapping.Rgba,
-            new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, 1, 0, 1));
+            new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, levels, 0, 1));
         api.vkCreateImageView(&viewCI, null, out var imageView).CheckResult();
 
         // Samplers carry no per-image state, so every texture asking for its own identical one only
         // burned maxSamplerAllocationCount (commonly 4096) — reached by a single page carrying a few
-        // thousand small images. Share the device's.
-        var sampler = ctx.LinearClampSampler;
+        // thousand small images. The device's are shared.
 
         // Allocate and update descriptor set
         var descriptorSet = ctx.AllocateDescriptorSet();
@@ -215,6 +287,7 @@ public sealed unsafe partial class VkTexture : IDisposable
             width, height, stagingBuffer, stagingMemory, uploaded: false)
         {
             ImageBytes = (long)bufferSize,
+            Levels = levels,
         };
     }
 
@@ -238,21 +311,29 @@ public sealed unsafe partial class VkTexture : IDisposable
         var api = _ctx.DeviceApi;
 
         VulkanHelpers.TransitionImageLayout(api, cmd, _image,
-            VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal);
+            VkImageLayout.Undefined, VkImageLayout.TransferDstOptimal, Levels);
 
-        VkBufferImageCopy region = new()
+        var regions = stackalloc VkBufferImageCopy[(int)Levels];
+        var (offset, w, h) = (0UL, Width, Height);
+        for (var level = 0u; level < Levels; level++)
         {
-            bufferOffset = 0,
-            bufferRowLength = 0,
-            bufferImageHeight = 0,
-            imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
-            imageOffset = new VkOffset3D(0, 0, 0),
-            imageExtent = new VkExtent3D((uint)Width, (uint)Height, 1)
-        };
-        api.vkCmdCopyBufferToImage(cmd, _stagingBuffer, _image, VkImageLayout.TransferDstOptimal, 1, &region);
+            regions[level] = new()
+            {
+                bufferOffset = offset,
+                bufferRowLength = 0,
+                bufferImageHeight = 0,
+                imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, level, 0, 1),
+                imageOffset = new VkOffset3D(0, 0, 0),
+                imageExtent = new VkExtent3D((uint)w, (uint)h, 1)
+            };
+            // Only a tiled texture has more than one, and it is of four bytes a pixel.
+            offset += 4UL * (ulong)w * (ulong)h;
+            (w, h) = (Math.Max(1, w / 2), Math.Max(1, h / 2));
+        }
+        api.vkCmdCopyBufferToImage(cmd, _stagingBuffer, _image, VkImageLayout.TransferDstOptimal, Levels, regions);
 
         VulkanHelpers.TransitionImageLayout(api, cmd, _image,
-            VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal);
+            VkImageLayout.TransferDstOptimal, VkImageLayout.ShaderReadOnlyOptimal, Levels);
 
         IsUploaded = true;
         // Provisional until the frame carrying it reaches the queue (VulkanContext.OnFrameDropped). A
