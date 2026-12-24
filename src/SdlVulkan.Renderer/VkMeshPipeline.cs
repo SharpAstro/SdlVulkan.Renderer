@@ -17,7 +17,7 @@ namespace SdlVulkan.Renderer;
 /// is asked for: a mesh whose corners each have a material of their own (<see cref="ByCorner"/>) and one with a picture
 /// on it (<see cref="Textured"/>). They test depth against the lit mesh and each other as the lit mesh does.</para>
 /// <para>A see-through mesh takes two, drawn one after the other (<see cref="MeshPass"/>): the first leaves the depth of its
-/// nearest surface, and the second blends that surface alone over what is there.</para>
+/// nearest surface, and the second blends that surface alone over what is there. One triangle, which cannot lie over itself, takes one.</para>
 /// <para>The one thing that makes these different from every other pipeline here is
 /// <c>depthTestEnable</c>. The 2D pipelines carry a depth-stencil state too — a pass with a depth
 /// attachment requires one (and one without ignores it) — with the test switched off, so painter's order goes on deciding what
@@ -36,6 +36,9 @@ public sealed unsafe class VkMeshPipeline : IDisposable
 
         /// <summary>It blends what lies at that depth over what is there and leaves no depth: the other half.</summary>
         Over,
+
+        /// <summary>Both halves in one, for a see-through mesh that cannot lie over itself.</summary>
+        Once,
     }
 
     /// <summary>
@@ -58,9 +61,9 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     private readonly VkRenderPass _renderPass;
     private readonly VkSampleCountFlags _samples;
     private readonly VkPipelineCache _cache;
-    private VkPipeline _nearest, _over;
+    private VkPipeline _nearest, _over, _once;
     private VkPipeline _colored;
-    private readonly VkPipeline[] _textured = new VkPipeline[3];
+    private readonly VkPipeline[] _textured = new VkPipeline[4];
     private VkPipelineLayout _texturedLayout;
 
     public VkPipeline Pipeline { get; }
@@ -81,7 +84,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     public VkPipeline Of(MeshPass pass)
     {
         if (pass == MeshPass.Solid) return Pipeline;
-        ref var made = ref pass == MeshPass.Nearest ? ref _nearest : ref _over;
+        ref var made = ref pass == MeshPass.Nearest ? ref _nearest : ref pass == MeshPass.Over ? ref _over : ref _once;
         return made != VkPipeline.Null ? made : made = CreatePlain(_deviceApi, _cache, _renderPass, _samples, Layout, pass);
     }
 
@@ -219,12 +222,13 @@ public sealed unsafe class VkMeshPipeline : IDisposable
             // The whole point of the pipeline. Less against the pass's 1.0 clear: a fragment survives
             // when it is nearer than what is already there, and on a freshly cleared buffer everything
             // is. VkRenderer.BeginMeshRegion re-clears the depth under each model so two models on one
-            // frame never test against each other. The second half of a see-through mesh meets the depth its first has left.
+            // frame never test against each other. The second half of a see-through mesh meets the depth its first has left, and
+            // so passes where that of another mesh in the same plane is, as one that is drawn in one pass has to.
             VkPipelineDepthStencilStateCreateInfo depthStencil = new()
             {
                 depthTestEnable = true,
                 depthWriteEnable = pass != MeshPass.Over,
-                depthCompareOp = pass == MeshPass.Over ? VkCompareOp.LessOrEqual : VkCompareOp.Less,
+                depthCompareOp = pass is MeshPass.Over or MeshPass.Once ? VkCompareOp.LessOrEqual : VkCompareOp.Less,
                 depthBoundsTestEnable = false,
                 stencilTestEnable = false
             };
@@ -239,7 +243,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 colorWriteMask = pass == MeshPass.Nearest ? VkColorComponentFlags.None : VkColorComponentFlags.All,
-                blendEnable = pass == MeshPass.Over,
+                blendEnable = pass is MeshPass.Over or MeshPass.Once,
                 srcColorBlendFactor = VkBlendFactor.One,
                 dstColorBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
                 colorBlendOp = VkBlendOp.Add,
@@ -314,7 +318,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     public void Dispose()
     {
         _deviceApi.vkDestroyPipeline(Pipeline);
-        foreach (var made in (ReadOnlySpan<VkPipeline>)[_nearest, _over, _colored, .. _textured])
+        foreach (var made in (ReadOnlySpan<VkPipeline>)[_nearest, _over, _once, _colored, .. _textured])
             if (made != VkPipeline.Null) _deviceApi.vkDestroyPipeline(made);
         if (_texturedLayout != VkPipelineLayout.Null) _deviceApi.vkDestroyPipelineLayout(_texturedLayout);
         _deviceApi.vkDestroyPipelineLayout(Layout);

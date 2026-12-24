@@ -24,7 +24,7 @@ channel is rounded.
 - **`DrawMesh(…, isSeeThrough: true)`: a mesh that lets what is behind it through.** Without it a colour whose alpha is below 255 replaces
   what was there, alpha included, and leaves a hole in a cached layer that is blended over the window later. The material's opacity is said of
   the mesh and not of each of its walls: only its surface nearest to the viewer is blended, so a bottle hides what is behind it once, and its
-  triangles may come in any order. The mesh is drawn twice for that, first its depth alone. It hides what is drawn after it and lies
+  triangles may come in any order. The mesh is drawn twice for that, first its depth alone (one triangle once). It hides what is drawn after it and lies
   behind it: draw the solid meshes first and then these, the farthest first.
 - **`DrawColoredMesh`: a solid whose corners each have a material of their own** (`ColoredMeshVertex`, 32 bytes), which runs from one to the
   next: a scan, or a plot of stress.
