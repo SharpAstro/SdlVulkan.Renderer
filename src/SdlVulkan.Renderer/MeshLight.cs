@@ -46,6 +46,17 @@ public readonly record struct MeshLight
     /// <summary>Whether it lights both sides alike (<see cref="FromBothSides"/>).</summary>
     public bool IsFromBothSides { get; private init; }
 
+    /// <summary>A direction as a point of the square an octahedron unfolds to, each number -1 to 1; none at all is the square's middle.</summary>
+    internal static (short X, short Y) Fold(Vector3 n)
+    {
+        var sum = MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
+        if (!(sum > 0f) || !float.IsFinite(sum)) return (0, 0);
+        var (x, y) = (n.X / sum, n.Y / sum);
+        if (n.Z < 0f)
+            (x, y) = ((1f - MathF.Abs(y)) * (x >= 0f ? 1f : -1f), (1f - MathF.Abs(x)) * (y >= 0f ? 1f : -1f));
+        return (ColoredMeshVertex.Snorm(x), ColoredMeshVertex.Snorm(y));
+    }
+
     private static Vector3 Unit(Vector3 v, Vector3 orElse)
         => v.LengthSquared() is var squared && float.IsNormal(squared) ? v / MathF.Sqrt(squared) : orElse;
 }
@@ -58,7 +69,7 @@ public readonly record struct MeshLight
 /// <param name="Diffuse">What it has besides where it faces the lamp, and less by the cosine of the angle to it.</param>
 /// <param name="Specular">Its highlight, where it mirrors the lamp to the viewer.</param>
 /// <param name="Shininess">The power by which the highlight falls off around that; 0 or less for none.</param>
-/// <param name="Opacity">How much of what is behind it a surface hides that is drawn see-through, from 0 to 1.</param>
+/// <param name="Opacity">How much of what is behind it a mesh hides that is drawn see-through, from 0 to 1.</param>
 public readonly record struct MeshMaterial(Vector3 Ambient, Vector3 Diffuse, Vector3 Specular = default, float Shininess = 0f, float Opacity = 1f)
 {
     /// <summary>A quarter of <paramref name="color"/> everywhere and the rest by the angle to the lamp, with its alpha for the opacity.</summary>

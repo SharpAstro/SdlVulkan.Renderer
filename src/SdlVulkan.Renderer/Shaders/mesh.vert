@@ -16,6 +16,8 @@ layout(push_constant) uniform PC {
 } pc;
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec3 vPosition;
+// A see-through mesh is drawn twice, and the second time meets the depth of the first.
+invariant gl_Position;
 void main() {
     // The normal is passed through in model space and lit in model space, which is correct while the
     // model matrix has no non-uniform scale. A normal matrix belongs here the day one does.

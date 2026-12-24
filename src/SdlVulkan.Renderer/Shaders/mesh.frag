@@ -1,5 +1,5 @@
 #version 450
-// The law of Blinn and Phong for each pixel (MeshLight, MeshMaterial). meshtex.frag and meshblend.frag light by the same.
+// The law of Blinn and Phong for each pixel (MeshLight, MeshMaterial). meshtex.frag and meshcolor.frag light by the same.
 layout(push_constant) uniform PC {
     mat4 mvp;
     vec4 diffuse;   // rgb = what the surface adds by the angle to the lamp, a = its opacity

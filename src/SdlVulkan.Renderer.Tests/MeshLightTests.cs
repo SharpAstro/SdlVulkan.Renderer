@@ -70,6 +70,25 @@ public sealed class MeshLightTests
 
     // ---- A picture's smaller versions ----
 
+    /// <summary>A direction is told the shader in two numbers, and comes out of them as it went in wherever it points.</summary>
+    [Fact]
+    public void ADirectionIsKeptWhereverItPoints()
+    {
+        foreach (var x in (float[])[-1f, -0.3f, 0f, 0.6f])
+            foreach (var y in (float[])[-0.8f, 0f, 0.1f, 1f])
+                foreach (var z in (float[])[-1f, -0.2f, 0.4f])
+                {
+                    var direction = Vector3.Normalize(new Vector3(x, y, z));
+                    var folded = MeshLight.Fold(direction);
+                    // As the shaders unfold it.
+                    var (u, v) = (folded.X / (float)short.MaxValue, folded.Y / (float)short.MaxValue);
+                    var back = new Vector3(u, v, 1f - MathF.Abs(u) - MathF.Abs(v));
+                    if (back.Z < 0f) (back.X, back.Y) = ((1f - MathF.Abs(v)) * (u >= 0f ? 1f : -1f), (1f - MathF.Abs(u)) * (v >= 0f ? 1f : -1f));
+                    Vector3.Distance(Vector3.Normalize(back), direction).ShouldBeLessThan(1e-4f);
+                }
+        MeshLight.Fold(Vector3.Zero).ShouldBe(((short)0, (short)0));
+    }
+
     private static byte[] Rgba(params (byte R, byte G, byte B, byte A)[] pixels) => [.. pixels.SelectMany(p => new[] { p.R, p.G, p.B, p.A })];
 
     [Fact]

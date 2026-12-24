@@ -1839,8 +1839,7 @@ public sealed unsafe partial class VulkanContext : IDisposable
         VkBufferCreateInfo bufCI = new()
         {
             size = size,
-            // Indices too: the order see-through triangles are drawn in is written anew with every turn of a model.
-            usage = VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer,
+            usage = VkBufferUsageFlags.VertexBuffer,
             sharingMode = VkSharingMode.Exclusive
         };
         DeviceApi.vkCreateBuffer(&bufCI, null, out _vertexBuffers[slot]).CheckResult();

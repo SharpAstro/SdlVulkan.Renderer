@@ -16,6 +16,8 @@ layout(push_constant) uniform PC {
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec3 vPosition;
 layout(location = 2) out vec2 vTexCoord;
+// A see-through mesh is drawn twice, and the second time meets the depth of the first.
+invariant gl_Position;
 void main() {
     vNormal = aNormal;
     vPosition = aPos;
