@@ -36,7 +36,7 @@ public readonly struct ColoredMeshVertex
     /// <param name="material">What the surface is made of there; a solid has no use for its opacity.</param>
     public ColoredMeshVertex(Vector3 position, Vector3 normal, in MeshMaterial material) : this(position, normal)
     {
-        _ambient = Pack(material.Ambient, 0f);
+        _ambient = Pack(material.Ambient + material.Mirrored, 0f);
         _diffuse = Pack(material.Diffuse, 0f);
         _specular = Pack(material.Specular, material.Shininess / 127.5f);
     }

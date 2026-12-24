@@ -19,7 +19,8 @@ channel is rounded.
   model was about as bright all round. Now the lamp may stand beside the viewer, a surface has an ambient, a diffuse and a specular
   colour, and all are lit by the law of Blinn and Phong. The side that is lit is the one that is seen, however a triangle is wound and
   whichever way its normals point; near an outline, where the normals of a rounded surface run on past it, the triangle says which side
-  that is. `MeshLight.FromBothSides` and `MeshMaterial.Of` are what the older calls had.
+  that is. A material may also have light that neither a picture on it nor its opacity takes down (`Mirrored`), such as the mirror image of
+  what is around it. `MeshLight.FromBothSides` and `MeshMaterial.Of` are what the older calls had.
 - **`DrawMesh(…, isSeeThrough: true)`: a mesh that lets what is behind it through.** Without it a colour whose alpha is below 255 replaces
   what was there, alpha included, and leaves a hole in a cached layer that is blended over the window later. The material's opacity is said of
   the mesh and not of each of its walls: only its surface nearest to the viewer is blended, so a bottle hides what is behind it once, and its

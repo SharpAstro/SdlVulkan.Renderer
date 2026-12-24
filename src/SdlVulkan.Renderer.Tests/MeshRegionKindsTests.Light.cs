@@ -13,7 +13,7 @@ public sealed partial class MeshRegionKindsTests
     // In clip space what is farther has the larger z, so the viewer is on its negative side.
     private static readonly Vector3 ToViewer = -Vector3.UnitZ;
     private static readonly MeshLight Beside = new(new Vector3(MathF.Sqrt(3f) / 4f, 0.5f, -0.75f), ToViewer);
-    private static readonly MeshMaterial Shiny = new(new(0.1f, 0.05f, 0.02f), new(0.6f, 0.4f, 0.1f), new(0.3f, 0.2f, 0.5f), 12f);
+    private static readonly MeshMaterial Shiny = new(new(0.1f, 0.05f, 0.02f), new(0.6f, 0.4f, 0.1f), new(0.3f, 0.2f, 0.5f), 12f, Mirrored: new(0.02f, 0.06f, 0.1f));
 
     /// <summary>What the law of Blinn and Phong has for a surface that faces along <paramref name="normal"/>, in levels of 255.</summary>
     private static Vector3 Law(in MeshMaterial material, in MeshLight light, Vector3 normal)
@@ -22,7 +22,7 @@ public sealed partial class MeshRegionKindsTests
         var rgb = material.Ambient;
         if (lit > 0f)
             rgb += material.Diffuse * lit + material.Specular * MathF.Pow(MathF.Max(0f, Vector3.Dot(normal, light.Halfway)), material.Shininess);
-        return 255f * Vector3.Min(Vector3.One, rgb);
+        return 255f * Vector3.Min(Vector3.One, Vector3.Min(Vector3.One, rgb) + material.Mirrored);
     }
 
     /// <summary>
@@ -69,7 +69,7 @@ public sealed partial class MeshRegionKindsTests
         var normal = Vector3.Normalize(new Vector3(x, y, z));
         var seen = Vector3.Dot(normal, ToViewer) < 0f ? -normal : normal;
         EachKindShouldBe(ctx, Law(Shiny, Beside, seen), 0f, normal, Shiny, Beside);
-        if (Vector3.Dot(seen, Beside.ToLamp) < 0f) Law(Shiny, Beside, seen).ShouldBe(255f * Shiny.Ambient);
+        if (Vector3.Dot(seen, Beside.ToLamp) < 0f) Law(Shiny, Beside, seen).ShouldBe(255f * (Shiny.Ambient + Shiny.Mirrored));
     }
 
     /// <summary>A lamp for both sides lights what faces away from it as it does what faces it, with its highlight around itself.</summary>
@@ -183,6 +183,34 @@ public sealed partial class MeshRegionKindsTests
         });
         ShouldBeNear(PixelAt(rgba, 48, 16), (0, there, 255 - there, 255));
         ShouldBeNear(PixelAt(rgba, 16, 16), there == 0 ? (255, 255, 255, 255) : (there, 0, 255 - there, 255));
+    }
+
+    /// <summary>
+    /// What a surface mirrors is added to it as it is: a black picture on it does not take it down, nor does it that half of what is behind
+    /// it shows. Where half of a picture is there, half of it is.
+    /// </summary>
+    [Theory]
+    [InlineData(1f, 255, 51 + 0, 51)]
+    [InlineData(0.5f, 255, 51 + 0, 51 + 128)]
+    [InlineData(1f, 128, 26 + 0, 26 + 127)]
+    public void WhatASurfaceMirrorsIsNotTakenDown(float opacity, byte alpha, int red, int blue)
+    {
+        if (gpu.Context is not { } ctx) { Skip(); return; }
+
+        using var black = Plain(ctx, new RGBAColor32(0, 0, 0, alpha));
+        var material = new MeshMaterial(new Vector3(0.25f), new Vector3(0.75f), Opacity: opacity, Mirrored: new Vector3(0.2f));
+        ShouldBeNear(Seen(r => r.DrawTexturedMesh(WithPicture(0.25f, Vector3.UnitZ), black.DescriptorSet, Identity, material, Lamp, isSeeThrough: true)),
+            (red, red, blue, 255));
+        if (alpha < 255) return;
+        // And without a picture.
+        ShouldBeNear(Seen(r => r.DrawMesh(Solid(0.25f), Identity, material with { Ambient = Vector3.Zero, Diffuse = Vector3.Zero }, Lamp, isSeeThrough: true)),
+            (red, red, blue, 255));
+
+        (int, int, int, int) Seen(Action<VkRenderer> draw) => PixelAt(InRegion(ctx, renderer =>
+        {
+            renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
+            draw(renderer);
+        }), Centre, Centre);
     }
 
     /// <summary>Drawn as a solid a picture's texel is there or is not, by which half its opacity is in.</summary>

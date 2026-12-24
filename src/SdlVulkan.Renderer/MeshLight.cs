@@ -70,7 +70,10 @@ public readonly record struct MeshLight
 /// <param name="Specular">Its highlight, where it mirrors the lamp to the viewer.</param>
 /// <param name="Shininess">The power by which the highlight falls off around that; 0 or less for none.</param>
 /// <param name="Opacity">How much of what is behind it a mesh hides that is drawn see-through, from 0 to 1.</param>
-public readonly record struct MeshMaterial(Vector3 Ambient, Vector3 Diffuse, Vector3 Specular = default, float Shininess = 0f, float Opacity = 1f)
+/// <param name="Mirrored">What it has besides all that whichever way it faces, such as a mirror image of what is around it: neither a picture
+/// on it nor its opacity takes that down.</param>
+public readonly record struct MeshMaterial(Vector3 Ambient, Vector3 Diffuse, Vector3 Specular = default, float Shininess = 0f, float Opacity = 1f,
+    Vector3 Mirrored = default)
 {
     /// <summary>A quarter of <paramref name="color"/> everywhere and the rest by the angle to the lamp, with its alpha for the opacity.</summary>
     public static MeshMaterial Of(RGBAColor32 color, Vector3 specular = default, float shininess = 0f)
