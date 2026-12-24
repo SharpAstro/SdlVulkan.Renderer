@@ -1020,7 +1020,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         in MeshMaterial material, in MeshLight light, bool isSeeThrough)
     {
         Span<float> pc = stackalloc float[VkMeshPipeline.PushConstantFloats];
-        WriteMeshConstants(pc, mvp, material, light);
+        WriteMeshConstants(pc, mvp, material, light, isSeeThrough);
 
         // Through the bind cache, so a model of many parts binds the pipeline once; the 2D draw that
         // follows the region rebinds its own through the same cache.
@@ -1045,7 +1045,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         packed[0] = Ten(material.Ambient.X) | Ten(material.Ambient.Y) << 10 | Ten(material.Ambient.Z) << 20;
         packed[1] = Folded(light.ToLamp);
         packed[2] = Folded(light.Halfway);
-        packed[3] = (light.IsFromBothSides ? 1u : 0u) | (isSeeThrough ? 2u : 0u);
+        packed[3] = (light.IsFromBothSides ? 1u : 0u) | (isSeeThrough ? 2u : 0u)
+            | Ten(material.Mirrored.X) << 2 | Ten(material.Mirrored.Y) << 12 | Ten(material.Mirrored.Z) << 22;
 
         static uint Ten(float share) => (uint)MathF.Round(Math.Clamp(share, 0f, 1f) * 1023f);
 

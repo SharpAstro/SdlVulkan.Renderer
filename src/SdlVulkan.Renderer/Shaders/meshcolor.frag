@@ -7,7 +7,7 @@ layout(push_constant) uniform PC {
     uint ambient;   // and here
     uint toLamp;    // the direction to the lamp in the mesh's own space, and
     uint halfway;   // the one between the lamp and the viewer, each folded to an octahedron
-    uint kind;      // 1 = the lamp lights both sides alike, 2 = drawn see-through
+    uint kind;      // 1 = the lamp lights both sides alike, 2 = drawn see-through; and from the third bit, ten each, what it mirrors
 } pc;
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vPosition;

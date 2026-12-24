@@ -232,14 +232,15 @@ public sealed unsafe class VkMeshPipeline : IDisposable
             // Blending OFF for a solid, unlike every other pipeline here. Depth decides visibility, and alpha
             // blending depth-tested geometry is order-dependent again — the exact property this
             // pipeline exists to escape. See-through meshes are drawn after the solid ones, sorted back to front
-            // by the caller (VkRenderer.DrawMesh), and blend as the 2D pipelines do: the alpha that ends in the
-            // target is the coverage of both, so a surface over a solid page leaves the page solid.
+            // by the caller (VkRenderer.DrawMesh), and the alpha that ends in the target is the coverage of both,
+            // so a surface over a solid page leaves the page solid. Their colour comes multiplied by their opacity
+            // already, but for what they mirror, which it does not take down.
             var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[1];
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 colorWriteMask = pass == MeshPass.Nearest ? VkColorComponentFlags.None : VkColorComponentFlags.All,
                 blendEnable = pass == MeshPass.Over,
-                srcColorBlendFactor = VkBlendFactor.SrcAlpha,
+                srcColorBlendFactor = VkBlendFactor.One,
                 dstColorBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
                 colorBlendOp = VkBlendOp.Add,
                 srcAlphaBlendFactor = VkBlendFactor.One,

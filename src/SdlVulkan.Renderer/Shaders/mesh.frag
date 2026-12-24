@@ -8,7 +8,7 @@ layout(push_constant) uniform PC {
     uint ambient;   // what it has whichever way it faces: ten bits each of red, green and blue from the lowest
     uint toLamp;    // the direction to the lamp in the mesh's own space, and
     uint halfway;   // the one between the lamp and the viewer, each folded to an octahedron
-    uint kind;      // 1 = the lamp lights both sides alike, 2 = drawn see-through
+    uint kind;      // 1 = the lamp lights both sides alike, 2 = drawn see-through; and from the third bit, ten each, what it mirrors
 } pc;
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vPosition;
@@ -44,5 +44,8 @@ void main() {
         rgb += pc.diffuse.rgb * lit;
         if (pc.specular.a > 0.0) rgb += pc.specular.rgb * pow(max(dot(n, unfold(pc.halfway)), 0.0), pc.specular.a);
     }
-    FragColor = vec4(min(rgb, vec3(1.0)), pc.diffuse.a);
+    // A see-through mesh is blended with its colour as it is here, so what it mirrors is there in full.
+    vec3 mirrored = vec3(uvec3(pc.kind >> 2, pc.kind >> 12, pc.kind >> 22) & 1023u) / 1023.0;
+    float share = (pc.kind & 2u) != 0u ? pc.diffuse.a : 1.0;
+    FragColor = vec4(min(min(rgb, vec3(1.0)) * share + mirrored, vec3(1.0)), pc.diffuse.a);
 }
