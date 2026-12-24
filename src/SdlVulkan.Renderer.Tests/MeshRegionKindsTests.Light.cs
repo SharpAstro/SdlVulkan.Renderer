@@ -35,13 +35,14 @@ public sealed partial class MeshRegionKindsTests
         float Depth(Vector2 c) => 0.5f + slope * c.X;
         float[] solid = [.. Corners.SelectMany(c => new[] { c.X, c.Y, Depth(c), normal.X, normal.Y, normal.Z })];
         float[] pictured = [.. Corners.SelectMany(c => new[] { c.X, c.Y, Depth(c), normal.X, normal.Y, normal.Z, 0f, 0f })];
-        BlendedMeshVertex[] corners = [.. Corners.Select(c => new BlendedMeshVertex(new Vector3(c, Depth(c)), normal, material))];
+        ColoredMeshVertex[] corners = [.. Corners.Select(c => new ColoredMeshVertex(new Vector3(c, Depth(c)), normal, material))];
         foreach (var (kind, draw) in ((string, Action<VkRenderer>)[])
         [
             ("a mesh", r => r.DrawMesh(solid, Identity, material, light)),
-            ("a pane", r => r.DrawBlendedMesh(corners, InOrder(1), Identity, light)),
+            ("see-through", r => r.DrawMesh(solid, Identity, material, light, isSeeThrough: true)),
             ("coloured by corner", r => r.DrawColoredMesh(corners, Identity, light)),
             ("with a picture", r => r.DrawTexturedMesh(pictured, white.DescriptorSet, Identity, material, light)),
+            ("with a picture, see-through", r => r.DrawTexturedMesh(pictured, white.DescriptorSet, Identity, material, light, isSeeThrough: true)),
         ])
         {
             var (r, g, b, a) = PixelAt(InRegion(ctx, draw), Centre, Centre);
@@ -123,13 +124,13 @@ public sealed partial class MeshRegionKindsTests
     }
 
     /// <summary>A material by the corner runs from one to the next, and the surface is as solid as a mesh is: it hides what is drawn after it
-    /// and lies behind, and leaves the target solid, whatever opacity its corners have.</summary>
+    /// and lies behind, and leaves the target solid, whatever opacity its colours had.</summary>
     [Fact]
     public void ColoursRunFromCornerToCornerOfASolid()
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
 
-        BlendedMeshVertex[] corners = [.. Corners.Select(c => new BlendedMeshVertex(new Vector3(c, 0.5f), Vector3.UnitZ, c.X < 0f ? HalfRed : HalfBlue))];
+        ColoredMeshVertex[] corners = [.. Corners.Select(c => new ColoredMeshVertex(new Vector3(c, 0.5f), Vector3.UnitZ, c.X < 0f ? HalfRed : HalfBlue))];
         var rgba = InRegion(ctx, renderer =>
         {
             renderer.DrawColoredMesh(corners, Identity, Lamp);
@@ -150,31 +151,22 @@ public sealed partial class MeshRegionKindsTests
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
 
-        BlendedMeshVertex[] both = [.. Pane(0.75f, Blue), .. Pane(0.25f, Red)];
-        ctx.ResizeOffscreen(Size, Size);
-        ctx.RequireMeshDepth();
-        using var renderer = new VkRenderer(ctx, Size, Size);
-        var (buffer, memory) = renderer.CreatePersistentVertexBuffer(System.Runtime.InteropServices.MemoryMarshal.Cast<BlendedMeshVertex, float>(both));
-        renderer.BeginOffscreenFrame(Black).ShouldBeTrue();
-        renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-        renderer.DrawColoredMesh(buffer, 6 * BlendedMeshVertex.Stride, 6, Identity, Lamp);
-        renderer.EndMeshRegion();
-        renderer.EndOffscreenFrame();
-        ctx.WaitOffscreenFrameComplete();
-        var rgba = ctx.ReadbackOffscreenRgba();
-        renderer.DestroyBuffer(buffer, memory);
+        ColoredMeshVertex[] both = [.. Pane(0.75f, Blue), .. Pane(0.25f, Red)];
+        var rgba = FromBuffer(ctx, System.Runtime.InteropServices.MemoryMarshal.Cast<ColoredMeshVertex, float>(both), (renderer, buffer) =>
+            renderer.DrawColoredMesh(buffer, 6 * ColoredMeshVertex.Stride, 6, Identity, Lamp));
 
         PixelAt(rgba, Centre, Centre).ShouldBe((255, 0, 0, 255));
     }
 
     // --- Pictures ------------------------------------------------------------------------------------------------------
 
-    /// <summary>Drawn see-through a picture mixes with what is behind it by its opacity and the material's, leaves the target as solid as it
-    /// was, and hides nothing that is drawn after it.</summary>
+    /// <summary>Drawn see-through a picture mixes with what is behind it by its opacity and the material's, by the nearest surface of its mesh
+    /// alone, leaves the target as solid as it was, and hides what is drawn after it and lies behind it. Where it is clear it is not there.</summary>
     [Theory]
     [InlineData(128, 1f, 128)]
     [InlineData(255, 0.5f, 128)]
     [InlineData(128, 0.5f, 64)]
+    [InlineData(0, 1f, 0)]
     public void APictureDrawnSeeThroughShowsWhatIsBehindIt(byte alpha, float opacity, int there)
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
@@ -184,11 +176,13 @@ public sealed partial class MeshRegionKindsTests
         var rgba = InRegion(ctx, renderer =>
         {
             renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
-            renderer.DrawTexturedMesh(WithPicture(0.25f, Vector3.UnitZ), picture.DescriptorSet, Identity, material, Lamp, isSeeThrough: true);
+            renderer.DrawTexturedMesh([.. WithPicture(0.3f, Vector3.UnitZ), .. WithPicture(0.25f, Vector3.UnitZ)], picture.DescriptorSet, Identity,
+                material, Lamp, isSeeThrough: true);
+            // Nearer than the blue and farther than the picture.
             renderer.DrawMesh(LeftHalf(0.5f), Identity, White, Light);
         });
         ShouldBeNear(PixelAt(rgba, 48, 16), (0, there, 255 - there, 255));
-        PixelAt(rgba, 16, 16).ShouldBe((255, 255, 255, 255), "drawn after it, nearer than the blue and farther than the picture");
+        ShouldBeNear(PixelAt(rgba, 16, 16), there == 0 ? (255, 255, 255, 255) : (there, 0, 255 - there, 255));
     }
 
     /// <summary>Drawn as a solid a picture's texel is there or is not, by which half its opacity is in.</summary>
@@ -270,9 +264,6 @@ public sealed partial class MeshRegionKindsTests
         draw(renderer);
         renderer.EndMeshRegion();
     });
-
-    private static BlendedMeshVertex[] Pane(float z, MeshMaterial material, Vector3 normal)
-        => [.. Corners.Select(c => new BlendedMeshVertex(new Vector3(c, z), normal, material))];
 
     /// <summary>Red and green over blue and yellow, 8 x 8.</summary>
     private static readonly byte[] QuartersRgba = [.. Enumerable.Range(0, 64).SelectMany(i => (i % 8 >= 4, i / 8 >= 4) switch
