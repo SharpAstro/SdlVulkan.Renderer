@@ -9,26 +9,39 @@ this file disagrees with. Bump it there and add the entry here, in the same comm
 
 ## 9.4
 
-**A mesh region draws three more kinds of thing: see-through triangles, edges, and triangles with a picture on them**. Each
-is drawn between `BeginMeshRegion` and `EndMeshRegion`, sorts by the depth of what the region has already drawn, and does
-nothing where no region is open. Additive: `DrawMesh` and every existing pipeline are unchanged.
+**A mesh region lights its surfaces by a lamp beside the viewer, and draws four more kinds of thing: see-through triangles, solids
+coloured by corner, edges, and triangles with a picture on them.** Each is drawn between `BeginMeshRegion` and `EndMeshRegion`, sorts by
+the depth of what the region has already drawn, and does nothing where no region is open. Additive: the calls of `DrawMesh` there were
+stay, and what they draw is the same but for a level where a channel is rounded.
 
+- **A light and a material** (`MeshLight`, `MeshMaterial`), for new overloads of `DrawMesh` and for all the rest. There was one direction
+  for the lamp and the highlight, the lamp lit both sides of a surface, and a quarter of the colour stood for the ambient light, so a
+  model was about as bright all round. Now the lamp may stand beside the viewer, a surface has an ambient, a diffuse and a specular
+  colour, and all are lit by the law of Blinn and Phong. The side that is lit is the one that is seen, however a triangle is wound and
+  whichever way its normals point; near an outline, where the normals of a rounded surface run on past it, the triangle says which side
+  that is. `MeshLight.FromBothSides` and `MeshMaterial.Of` are what the older calls had.
 - **`DrawBlendedMesh`: triangles that let what is behind them through.** `DrawMesh` draws an opaque surface: a colour whose alpha is
   below 255 replaced what was there, alpha included, and left a hole in a cached layer that is blended over the window later.
-  See-through surfaces have to be drawn back to front, and across all of them, so a corner has a colour and an opacity of its own
-  (`BlendedMeshVertex`, 24 bytes) and the triangles are drawn in the order of an index list. The caller sorts. The corners may stay
+  See-through surfaces have to be drawn back to front, and across all of them, so a corner has a material of its own
+  (`BlendedMeshVertex`, 32 bytes) and the triangles are drawn in the order of an index list. The caller sorts. The corners may stay
   in a buffer, so a turn sends indices alone. Depth is tested and not written: draw what is solid first. A corner can carry a share
   of the depth bias, so that surfaces which would each have had a bias of their own still do in one draw. One without a direction is
   not lit: a helper drawn into the model, such as a cutting plane, keeps the colour it was given.
+- **`DrawColoredMesh`: a solid whose corners each have a material of their own**, which runs from one to the next: a scan, or a plot of
+  stress. The same corners as `DrawBlendedMesh` takes.
 - **`DrawMeshEdges`: lines as wide as the caller says, in pixels, between two points of the model.** One 32-byte instance each
   (`MeshEdge`), cut where they pass the near end, and drawn a depth bias nearer so that an edge shows on the surface it bounds. An
   edge may carry the normals of the two faces that meet in it: with `isOutline` it is drawn only where one of them faces the viewer
   and the other does not, so an outline follows a turning model with no work on the CPU.
-- **`DrawTexturedMesh`: triangles with a picture**, lit as `DrawMesh` lights them, the picture multiplied by a colour. A texel that
-  is as good as clear is left out, depth included.
-- The three pipelines are built when one of them is first used. The per-frame ring buffer may now hold indices as well as vertices.
+- **`DrawTexturedMesh`: triangles with a picture.** It is multiplied with the ambient and the diffuse light, and the highlight lies on top
+  of it. Drawn as a solid, a texel that is more than half there is solid and one that is less is a hole, depth included. With
+  `isSeeThrough` what is behind it shows as far as the picture and the material let it.
+- **`VkTexture.CreateTiled`: a texture for such a picture.** It repeats past its edges, and from afar it is taken from a smaller version
+  of itself, without which a brick wall flickers with single pixels. `VkTexture.WithSmallerVersions` makes those, on any thread.
+- The pipelines are built when one of them is first used. The per-frame ring buffer may now hold indices as well as vertices. A mesh's
+  push constants take 128 bytes, which is what every device has.
 
-`MeshRegionKindsTests` holds each of them against pixels.
+`MeshRegionKindsTests` holds each of them against pixels, and `MeshLightTests` what is worked out before a device is asked.
 
 ## 9.3
 

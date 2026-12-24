@@ -18,7 +18,7 @@ namespace SdlVulkan.Renderer.Tests;
 /// <remarks>Clip space is given directly, as in <see cref="MeshRegionDepthTests"/>: a corner's Z is its depth, and a surface that
 /// faces the light shows in its exact colour.</remarks>
 [Collection("OffscreenGpu")]
-public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
+public sealed partial class MeshRegionKindsTests(OffscreenGpuFixture gpu)
 {
     private const uint Size = 64;
     private const int Centre = (int)Size / 2;
@@ -31,6 +31,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
     private static readonly RGBAColor32 HalfRed = new(255, 0, 0, 128);
     private static readonly RGBAColor32 HalfBlue = new(0, 0, 255, 128);
     private static readonly Vector3 Light = new(0f, 0f, 1f);
+    private static readonly MeshLight Lamp = MeshLight.FromBothSides(Light);
 
     private static readonly float[] Identity =
     [
@@ -53,7 +54,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         {
             renderer.FillRectangle(Everything, Green);
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(rgba, Centre, Centre), (128, 127, 0, 255));
@@ -68,7 +69,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
             renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
-            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(behind, Centre, Centre), (128, 0, 127, 255));
@@ -77,7 +78,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
             renderer.DrawMesh(Solid(0.25f), Identity, Blue, Light);
-            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Lamp);
             renderer.EndMeshRegion();
         });
         PixelAt(inFront, Centre, Centre).ShouldBe((0, 0, 255, 255));
@@ -100,7 +101,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         byte[] Draw(uint[] indices) => RenderFrame(ctx, renderer =>
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawBlendedMesh(panes, indices, Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(panes, indices, Identity, Lamp);
             renderer.EndMeshRegion();
         });
     }
@@ -125,7 +126,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
             // 0.002 nearer than the pane lies, which is a fifth of the pane's bias.
             renderer.DrawMesh(Solid(0.498f), Identity, Blue, Light);
             BlendedMeshVertex[] pane = [.. Corners.Select(c => new BlendedMeshVertex(new Vector3(c, 0.5f), Vector3.UnitZ, HalfRed, nearer))];
-            renderer.DrawBlendedMesh(pane, InOrder(1), [.. Identity.Select(v => v * divisor)], Light, 0f, 0f, 0.01f, most);
+            renderer.DrawBlendedMesh(pane, InOrder(1), [.. Identity.Select(v => v * divisor)], Lamp, 0.01f, most);
             renderer.EndMeshRegion();
         });
         (PixelAt(rgba, Centre, Centre).R > 64).ShouldBe(isSeen);
@@ -153,7 +154,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         var asPane = RenderFrame(ctx, renderer =>
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawBlendedMesh(Pane(0.5f, colour, normal), InOrder(1), Identity, Light, highlight, 20f);
+            renderer.DrawBlendedMesh(Pane(0.5f, MeshMaterial.Of(colour, toWhite, 20f), normal), InOrder(1), Identity, Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(asPane, Centre, Centre), PixelAt(asMesh, Centre, Centre));
@@ -170,7 +171,8 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         var rgba = RenderFrame(ctx, renderer =>
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawBlendedMesh(Pane(0.5f, new RGBAColor32(200, 120, 40, 255), Vector3.Zero), InOrder(1), Identity, Light, 0.4f, 20f);
+            var material = MeshMaterial.Of(new RGBAColor32(200, 120, 40, 255), new Vector3(0.4f), 20f);
+            renderer.DrawBlendedMesh(Pane(0.5f, material, Vector3.Zero), InOrder(1), Identity, Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(rgba, Centre, Centre), (200, 120, 40, 255));
@@ -188,7 +190,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         var (buffer, memory) = renderer.CreatePersistentVertexBuffer(System.Runtime.InteropServices.MemoryMarshal.Cast<BlendedMeshVertex, float>(panes));
         renderer.BeginOffscreenFrame(Black).ShouldBeTrue();
         renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-        renderer.DrawBlendedMesh(buffer, 6 * BlendedMeshVertex.Stride, InOrder(1), Identity, Light, 0f, 0f);
+        renderer.DrawBlendedMesh(buffer, 6 * BlendedMeshVertex.Stride, InOrder(1), Identity, Lamp);
         renderer.EndMeshRegion();
         renderer.EndOffscreenFrame();
         ctx.WaitOffscreenFrameComplete();
@@ -216,7 +218,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
 
             renderer.BeginOffscreenFrame(Black).ShouldBeTrue();
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawBlendedMesh(panes, indices, Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(panes, indices, Identity, Lamp);
             renderer.EndMeshRegion();
             renderer.EndOffscreenFrame();
             ctx.WaitOffscreenFrameComplete();
@@ -464,7 +466,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
             renderer.DrawMesh(Solid(0.75f), Identity, Black, Light);
-            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, White, Light, default, 0f);
+            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, MeshMaterial.Of(White), Lamp);
             renderer.DrawMesh(LeftHalf(0.25f), Identity, White, Light);
             renderer.EndMeshRegion();
         });
@@ -477,7 +479,7 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
             renderer.DrawTexturedMesh(WithPicture(0.5f, new Vector3(MathF.Sqrt(3f) / 2f, 0f, 0.5f)), picture.DescriptorSet, Identity,
-                new RGBAColor32(255, 128, 255, 255), Light, default, 0f);
+                MeshMaterial.Of(new RGBAColor32(255, 128, 255, 255)), Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(shaded, 16, 16), (159, 0, 0, 255));
@@ -487,27 +489,11 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         var lit = RenderFrame(ctx, renderer =>
         {
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, White, Light, new Vector3(0.2f, 0.4f, 0.6f), 20f);
+            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity,
+                MeshMaterial.Of(White, new Vector3(0.2f, 0.4f, 0.6f), 20f), Lamp);
             renderer.EndMeshRegion();
         });
         ShouldBeNear(PixelAt(lit, 16, 16), (255, 102, 153, 255));
-    }
-
-    [Fact]
-    public void WhereAPictureIsEmptyThereIsAHole()
-    {
-        if (gpu.Context is not { } ctx) { Skip(); return; }
-
-        using var picture = Quarters(ctx, alpha: 0);
-        var rgba = RenderFrame(ctx, renderer =>
-        {
-            renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
-            renderer.DrawTexturedMesh(WithPicture(0.25f, Vector3.UnitZ), picture.DescriptorSet, Identity, White, Light, default, 0f);
-            // Behind it and drawn after it: a hole that had left its depth would hide this.
-            renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
-            renderer.EndMeshRegion();
-        });
-        PixelAt(rgba, Centre, Centre).ShouldBe((0, 0, 255, 255));
     }
 
     // --- All of them ---------------------------------------------------------------------------------------------------
@@ -521,9 +507,9 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         using var picture = Quarters(ctx, alpha: 255);
         var rgba = RenderFrame(ctx, renderer =>
         {
-            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Light, 0f, 0f);
+            renderer.DrawBlendedMesh(Pane(0.5f, HalfRed), InOrder(1), Identity, Lamp);
             renderer.DrawMeshEdges([new(new(-1f, 0f, 0.5f), new(1f, 0f, 0.5f))], Identity, Red, 4f, 0f, default, false);
-            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, White, Light, default, 0f);
+            renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, MeshMaterial.Of(White), Lamp);
         });
         PixelAt(rgba, Centre, Centre).ShouldBe((0, 0, 0, 255));
     }
@@ -564,14 +550,17 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
         ctx.RequireMeshDepth();
         using var renderer = new VkRenderer(ctx, Size, Size);
         using var picture = Quarters(ctx, alpha: 255);
+        using var tiled = Tiled(ctx, QuartersRgba, 8, 8);
         for (var frame = 0; frame < 2 * VulkanContext.MaxFramesInFlight + 1; frame++)
         {
             if (!renderer.BeginOffscreenFrame(Black)) continue;
             renderer.BeginMeshRegion(0f, 0f, Size, Size).ShouldBeTrue();
             renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
-            renderer.DrawTexturedMesh(WithPicture(0.6f, Vector3.UnitZ), picture.DescriptorSet, Identity, White, Light, default, 0f);
+            renderer.DrawTexturedMesh(WithPicture(0.6f, Vector3.UnitZ), picture.DescriptorSet, Identity, MeshMaterial.Of(White), Lamp);
             renderer.DrawMeshEdges([new(new(-1f, 0f, 0.5f), new(1f, 0f, 0.5f))], Identity, Red, 4f, 0.001f, default, false);
-            renderer.DrawBlendedMesh(Pane(0.3f, HalfRed), InOrder(1), Identity, Light, 0.4f, 20f);
+            renderer.DrawColoredMesh(Pane(0.4f, Red), Identity, Lamp);
+            renderer.DrawBlendedMesh(Pane(0.3f, HalfRed), InOrder(1), Identity, Lamp);
+            renderer.DrawTexturedMesh(WithPicture(0.2f, Vector3.UnitZ, repeats: 3f), tiled.DescriptorSet, Identity, MeshMaterial.Of(HalfBlue), Beside, isSeeThrough: true);
             renderer.EndMeshRegion();
             renderer.FillRectangle(new RectInt(new PointInt((int)Size, 8), new PointInt(0, 0)), Green);
             renderer.EndOffscreenFrame();
@@ -595,9 +584,10 @@ public sealed class MeshRegionKindsTests(OffscreenGpuFixture gpu)
 
     private static float[] LeftHalf(float z) => [.. Corners.SelectMany(c => new[] { MathF.Min(c.X, 0f), c.Y, z, 0f, 0f, 1f })];
 
-    /// <summary>Over the whole region, the picture's first texel at its upper left.</summary>
-    private static float[] WithPicture(float z, Vector3 n)
-        => [.. Corners.SelectMany(c => new[] { c.X, c.Y, z, n.X, n.Y, n.Z, (c.X + 1f) / 2f, (c.Y + 1f) / 2f })];
+    /// <summary>Over the whole region, the picture's first texel at its upper left, or that at <paramref name="from"/> of it, and so often
+    /// across and down as <paramref name="repeats"/> says.</summary>
+    private static float[] WithPicture(float z, Vector3 n, float repeats = 1f, float from = 0f)
+        => [.. Corners.SelectMany(c => new[] { c.X, c.Y, z, n.X, n.Y, n.Z, from + repeats * (c.X + 1f) / 2f, from + repeats * (c.Y + 1f) / 2f })];
 
     private static BlendedMeshVertex[] Pane(float z, RGBAColor32 color, Vector3? normal = null)
         => [.. Corners.Select(c => new BlendedMeshVertex(new Vector3(c, z), normal ?? Vector3.UnitZ, color))];

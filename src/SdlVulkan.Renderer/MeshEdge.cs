@@ -40,7 +40,7 @@ public readonly struct MeshEdge
     public MeshEdge(Vector3 from, Vector3 to) : this(from, to, Vector3.UnitZ, Vector3.UnitZ) { }
 
     /// <summary>A direction as a point of the square an octahedron unfolds to, each number -1 to 1; none at all is the square's middle.</summary>
-    private static (short X, short Y) Fold(Vector3 n)
+    internal static (short X, short Y) Fold(Vector3 n)
     {
         var sum = MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
         if (!(sum > 0f) || !float.IsFinite(sum)) return (0, 0);

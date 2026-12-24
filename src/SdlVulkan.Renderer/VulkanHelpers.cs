@@ -41,7 +41,7 @@ internal static unsafe class VulkanHelpers
     }
 
     public static void TransitionImageLayout(VkDeviceApi api, VkCommandBuffer cmd, VkImage image,
-        VkImageLayout oldLayout, VkImageLayout newLayout)
+        VkImageLayout oldLayout, VkImageLayout newLayout, uint levels = 1)
     {
         VkImageMemoryBarrier barrier = new()
         {
@@ -50,7 +50,7 @@ internal static unsafe class VulkanHelpers
             srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
             image = image,
-            subresourceRange = new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, 1, 0, 1)
+            subresourceRange = new VkImageSubresourceRange(VkImageAspectFlags.Color, 0, levels, 0, 1)
         };
 
         VkPipelineStageFlags srcStage, dstStage;

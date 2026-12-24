@@ -9,8 +9,8 @@ layout(location = 2) in vec4 aFaces;    // two unit vectors folded to an octahed
 layout(push_constant) uniform PC {
     mat4 mvp;
     vec4 color;
-    vec4 eye;       // in the mesh's own space: where it is seen from (w = 1), or the direction TO the viewer (w = 0)
     vec4 line;      // xy = half the width in normalised device units; z = how much nearer than it lies; w = 1: outline only
+    vec4 eye;       // in the mesh's own space: where it is seen from (w = 1), or the direction TO the viewer (w = 0)
 } pc;
 
 const vec2 kCorners[6] = vec2[6](
