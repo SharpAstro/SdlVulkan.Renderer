@@ -1,11 +1,11 @@
 #version 450
 layout(push_constant) uniform PC {
     mat4 mvp;
-    uint diffuse;   // not read but for the bits after its colour: `eye` is a place, and not a direction; and every normal is on the side that is seen
-                    // already. The corners have what the other mesh shaders
-    uint specular;  // read here, and here, but for the bit after it: in a perspective, seen from `eye`;
-    uint power;     // here
-    uint ambient;   // and here
+    uint diffuse;   // what the corners' is multiplied by: ten bits each of red, green and blue from the lowest; the bits after those: `eye` is a
+                    // place, and not a direction; and every normal is on the side that is seen already
+    uint specular;  // the same for their highlight; the bit after those: in a perspective, seen from `eye`
+    uint power;     // two halves: what their opacity is multiplied by, and the power the highlight falls off by, or 0 for the corners' own
+    uint ambient;   // what their ambient colour is multiplied by, ten bits each
     vec3 eye;       // in the mesh's own space: where its highlights are seen from, or the direction TO the viewer, of length 1
     uint toViewer;  // that direction, for a place the one from what is in the middle of the view: where the lamp that goes with the viewer is
     uint kind;      // 1 = the first lamp lights both sides alike, 2 = drawn see-through; and from the third bit, ten each, what it mirrors
@@ -15,7 +15,7 @@ layout(push_constant) uniform PC {
 } pc;
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vPosition;
-layout(location = 2) in vec3 vDiffuse;
+layout(location = 2) in vec4 vDiffuse;
 layout(location = 3) in vec3 vAmbient;
 layout(location = 4) in vec4 vSpecular;
 layout(location = 0) out vec4 FragColor;
@@ -65,7 +65,11 @@ void lightOn(vec3 n, float power, out vec3 lit, out vec3 glint) {
 }
 
 void main() {
+    vec2 power = unpackHalf2x16(pc.power);
     vec3 lit, glint;
-    lightOn(litSide(normalize(vNormal)), vSpecular.a, lit, glint);
-    FragColor = vec4(min(vAmbient + vDiffuse * lit + vSpecular.rgb * glint, vec3(1.0)), 1.0);
+    lightOn(litSide(normalize(vNormal)), power.y > 0.0 ? power.y : vSpecular.a, lit, glint);
+    vec3 rgb = min(three(pc.ambient) * vAmbient + three(pc.diffuse) * vDiffuse.rgb * lit + three(pc.specular) * vSpecular.rgb * glint, vec3(1.0));
+    // A see-through mesh is blended with its colour as it is here, so what it mirrors is there in full.
+    float share = (pc.kind & 2u) != 0u ? power.x * vDiffuse.a : 1.0;
+    FragColor = vec4(min(rgb * share + three(pc.kind >> 2), vec3(1.0)), share);
 }

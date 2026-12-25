@@ -91,6 +91,12 @@ public sealed unsafe partial class VulkanDevice : IDisposable
 
     private readonly Dictionary<(PictureBeyond Across, PictureBeyond Down), VkSampler> _pictureSamplers = [];
 
+    /// <summary>
+    /// The anisotropy that a picture on a mesh is filtered with, 8 at the most, and 1 on a device that offers none. Without it a picture on a
+    /// surface that runs away from the viewer is blurred across that as much as it is made smaller along it, and a text on it cannot be read.
+    /// </summary>
+    internal float PictureAnisotropy { get; }
+
     /// <summary>The sampler of every picture on a mesh that has this beyond its edges (<see cref="VkTexture.CreateTiled"/>): linear, also
     /// between its smaller versions. Made when one is first asked for.</summary>
     internal VkSampler PictureSampler(PictureBeyond across, PictureBeyond down)
@@ -106,6 +112,8 @@ public sealed unsafe partial class VulkanDevice : IDisposable
                 addressModeV = ModeOf(down),
                 addressModeW = VkSamplerAddressMode.Repeat,
                 mipmapMode = VkSamplerMipmapMode.Linear,
+                anisotropyEnable = PictureAnisotropy > 1f,
+                maxAnisotropy = PictureAnisotropy,
                 maxLod = 1000.0f                                    // VK_LOD_CLAMP_NONE: every version there is.
             };
             DeviceApi.vkCreateSampler(&info, null, out var sampler).CheckResult();
@@ -367,6 +375,7 @@ public sealed unsafe partial class VulkanDevice : IDisposable
         MsaaSamples = msaaSamples;
         DepthFormat = depthFormat;
         SupportsBc1Textures = QueryBc1Textures(instanceApi, physicalDevice);
+        PictureAnisotropy = QueryPictureAnisotropy(instanceApi, physicalDevice);
 
         // Linear filtering, clamp to edge, no mips — the settings every VkTexture used to ask for
         // individually.
@@ -1728,12 +1737,20 @@ public sealed unsafe partial class VulkanDevice : IDisposable
     /// </summary>
     public bool SupportsBc1Textures { get; }
 
-    // The optional features this device turns on where the physical device offers them. Only the BC texture
-    // formats so far: nothing else is enabled, as before, so a device without them is created as it always was.
+    // The optional features this device turns on where the physical device offers them: the BC texture formats and
+    // anisotropic filtering. Nothing else is enabled, so a device without them is created as it always was.
     private static VkPhysicalDeviceFeatures EnabledFeatures(VkInstanceApi instanceApi, VkPhysicalDevice physicalDevice)
     {
         instanceApi.vkGetPhysicalDeviceFeatures(physicalDevice, out var offered);
-        return new VkPhysicalDeviceFeatures { textureCompressionBC = offered.textureCompressionBC };
+        return new VkPhysicalDeviceFeatures { textureCompressionBC = offered.textureCompressionBC, samplerAnisotropy = offered.samplerAnisotropy };
+    }
+
+    private static float QueryPictureAnisotropy(VkInstanceApi instanceApi, VkPhysicalDevice physicalDevice)
+    {
+        instanceApi.vkGetPhysicalDeviceFeatures(physicalDevice, out var offered);
+        if (!offered.samplerAnisotropy) return 1f;
+        instanceApi.vkGetPhysicalDeviceProperties(physicalDevice, out var props);
+        return MathF.Min(8f, props.limits.maxSamplerAnisotropy);
     }
 
     private static bool QueryBc1Textures(VkInstanceApi instanceApi, VkPhysicalDevice physicalDevice)
