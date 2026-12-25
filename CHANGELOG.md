@@ -39,6 +39,14 @@ channel is rounded. One thing is not additive: the push constants of the public 
 
 `MeshRegionKindsTests` holds each of them against pixels, and `MeshLightTests` what is worked out before a device is asked.
 
+**A glyph of the bitmap atlas is drawn in its ink to its last pixel, and a colour glyph in its own colours.** (A fix, in the releases of 9.4
+after 9.4.7411.) `tex.frag` guessed from each texel whether it was a colour's, white being an outline's, and guessed wrong in two places.
+Between two texels a sample mixes with the empty ones beside the glyph, so the edge of an outline (a tick, a star, small text) passed for a
+colour and stayed white: up to 34 levels off, a line of white under the tick on a button. And what is white in a colour glyph passed for an
+outline and took the ink. Now the font says which it is (`RgbaGlyphBitmap.IsColored`, as in DIR.Lib's own renderer) and a draw is of one
+kind; a batch that mixes them is drawn in as many runs as the kind changes. The atlas is premultiplied, so the edge of a colour glyph takes
+nothing from the empty texels either: it had a rim up to 26 levels too dark. `BitmapGlyphInkTests` holds all of it. No API changes.
+
 ## 9.3
 
 **Dependencies only: SharpAstro.DIR 14.5 and SharpAstro.Png 4.7.** DIR.Lib 14.5 takes SharpAstro.Fonts 3.2, whose

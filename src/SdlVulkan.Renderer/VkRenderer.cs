@@ -147,7 +147,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     private bool _inThumbnailCapture;
 
     // Push constant data: mat4 (16 floats) + vec4 color (4 floats) + one float (the ellipse pipeline's
-    // strokeWidth in pixels, unread by every other pipeline) = 84 bytes
+    // strokeWidth in pixels, the SDF text's edge, a bitmap glyph's isColored, unread by every other pipeline) = 84 bytes
     private readonly float[] _pushConstants = new float[21];
 
     // Content→device transform folded into the projection (see UpdateProjection). Identity by default,
@@ -162,6 +162,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     private int _glyphBatchVertexCount;
     private bool _glyphBatchActive;
     private bool _glyphBatchIsSdf;
+    // Whether the bitmap glyphs of the run so far are colour glyphs: one draw is of one kind.
+    private bool _glyphBatchIsColored;
     // A Slug batch (BeginSlugGlyphBatch): glyph quads of the Slug store, one draw at EndGlyphBatch.
     private bool _glyphBatchIsSlug;
     // Its vertices (SlugFloatsPerVertex floats each), reused across frames.
@@ -2156,6 +2158,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         ReadOnlySpan<float> vertices = verts;
 
         SetColor(color);
+        _pushConstants[20] = glyph.IsColored ? 1f : 0f;
         var vertOffset = Surface.WriteVertices(vertices);
         if (vertOffset == uint.MaxValue) return;
 
@@ -2319,8 +2322,9 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
 
         // The batch draws its glyphs as ONE range of the ring, and a write that did not fit has just
         // moved the ring to a bigger buffer, leaving the run so far in the old one. Draw that run from
-        // there and start the range again at this glyph.
-        if (_glyphBatchStartOffset != uint.MaxValue && Surface.VertexBuffer != ringBefore)
+        // there and start the range again at this glyph. The same where a colour glyph follows an outline
+        // or an outline a colour glyph, since a draw is of one kind.
+        if (_glyphBatchStartOffset != uint.MaxValue && (Surface.VertexBuffer != ringBefore || glyph.IsColored != _glyphBatchIsColored))
         {
             DrawBitmapGlyphRun(ringBefore, _glyphBatchStartOffset, _glyphBatchVertexCount);
             _glyphBatchStartOffset = uint.MaxValue;
@@ -2330,6 +2334,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         if (_glyphBatchStartOffset == uint.MaxValue)
             _glyphBatchStartOffset = vertOffset;
         _glyphBatchVertexCount += 6;
+        _glyphBatchIsColored = glyph.IsColored;
     }
 
     /// <summary>
@@ -3300,7 +3305,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         // Slot 20 = sdfEdge: one screen pixel in distance-field units at this batch's fontSize, from which
         // the text shaders derive their AA band and edge shift (see VkSdfFontAtlas.FieldUnitsPerPixel).
         // The shaders prefer it over fwidth(dist), whose derivative spikes at median channel-switch seams
-        // painted faint gray dashes under round glyphs. Bitmap batches leave it 0 (unused).
+        // painted faint gray dashes under round glyphs. A bitmap batch says there what kind its glyphs are
+        // (DrawBitmapGlyphRun).
         _pushConstants[20] = isSdf ? _activeSdfAtlas!.FieldUnitsPerPixel(_glyphBatchFontSize) : 0f;
 
         if (isSdf && _activeSdfAtlas is not null)
@@ -3348,11 +3354,11 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
 
     // One draw of a run of bitmap-atlas glyph vertices: TexturedPipeline, the atlas's descriptor set and
     // the batch's push constants. EndGlyphBatch draws the run it ends; AddGlyph draws one early when the
-    // ring moved to a bigger buffer under it.
+    // ring moved to a bigger buffer under it or the next glyph is of the other kind.
     private void DrawBitmapGlyphRun(VkBuffer buffer, uint startOffset, int vertexCount)
     {
         var api = Surface.DeviceApi;
-        _pushConstants[20] = 0f; // sdfEdge, unused by a bitmap batch
+        _pushConstants[20] = _glyphBatchIsColored ? 1f : 0f; // tex.frag's isColored, in the slot of the SDF text's edge
         BindPipeline(_pipelines!.TexturedPipeline);
         var bmpDescriptor = _fontAtlas!.DescriptorSet;
         api.vkCmdBindDescriptorSets(_currentCmd, VkPipelineBindPoint.Graphics,

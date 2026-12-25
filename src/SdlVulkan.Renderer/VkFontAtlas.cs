@@ -19,7 +19,8 @@ internal sealed unsafe class VkFontAtlas : IDisposable
     // gid 0 (the shared notdef/blank entry) and off any real glyph id so it never collides.
     private const uint WhitespaceGid = uint.MaxValue;
 
-    internal readonly record struct GlyphInfo(float U0, float V0, float U1, float V1, int Width, int Height, float AdvanceX, int BearingX, int BearingY);
+    // IsColored is the font's word for it (RgbaGlyphBitmap.IsColored): a colour glyph is drawn in its own colours, any other in the ink (tex.frag).
+    internal readonly record struct GlyphInfo(float U0, float V0, float U1, float V1, int Width, int Height, float AdvanceX, int BearingX, int BearingY, bool IsColored = false);
 
     private readonly VulkanContext _ctx;
     // The glyph rasterizer. Normally this atlas creates and owns it, but a multi-window host injects a
@@ -408,12 +409,12 @@ internal sealed unsafe class VkFontAtlas : IDisposable
             return new GlyphInfo(0, 0, 0, 0, 0, 0, bitmap.AdvanceX, 0, 0);
         }
 
-        // Blit glyph RGBA into staging buffer
+        // Blit glyph RGBA into staging buffer, premultiplied: a sample between two texels is their mean, and the empty ones beside a glyph are black.
         for (var row = 0; row < glyphHeight; row++)
         {
             var srcOffset = row * glyphWidth * 4;
             var dstOffset = ((_cursorY + row) * _atlasWidth + _cursorX) * 4;
-            Buffer.BlockCopy(bitmap.Rgba, srcOffset, _staging, dstOffset, glyphWidth * 4);
+            Premultiply(bitmap.Rgba.AsSpan(srcOffset, glyphWidth * 4), _staging.AsSpan(dstOffset, glyphWidth * 4));
         }
 
         _dirtyX0 = Math.Min(_dirtyX0, _cursorX);
@@ -430,13 +431,28 @@ internal sealed unsafe class VkFontAtlas : IDisposable
             Height: glyphHeight,
             AdvanceX: bitmap.AdvanceX,
             BearingX: bitmap.BearingX,
-            BearingY: bitmap.BearingY);
+            BearingY: bitmap.BearingY,
+            IsColored: bitmap.IsColored);
 
         _glyphs[key] = glyphInfo;
         _unflushedGlyphs.Add(key);
         _cursorX += glyphWidth + 1;
         _rowHeight = Math.Max(_rowHeight, glyphHeight);
         return glyphInfo;
+    }
+
+    private static void Premultiply(ReadOnlySpan<byte> straight, Span<byte> premultiplied)
+    {
+        for (var i = 0; i + 3 < straight.Length; i += 4)
+        {
+            var alpha = straight[i + 3];
+            for (var channel = 0; channel < 3; channel++)
+            {
+                premultiplied[i + channel] = (byte)(((straight[i + channel] * alpha) + 127) / 255);
+            }
+
+            premultiplied[i + 3] = alpha;
+        }
     }
 
     private void Grow()
