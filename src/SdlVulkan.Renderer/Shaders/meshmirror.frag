@@ -19,10 +19,13 @@ void main() {
     vec3 toEye = (pc.diffuse >> 30 & 1u) != 0u ? normalize(pc.eye - vPosition) : pc.eye;
     vec3 mirrored = reflect(-toEye, normalize(vNormal));
     // The angle round the axis jumps by a whole turn in one direction, where one pixel is at its end and the next at its beginning. They are
-    // neighbours all the same: taken for a whole picture apart they would have its smallest version, and there would be a line. So it is reckoned
-    // from two places, for it to jump in the direction of y or of -y, and the one is taken that does not here.
-    float turn = atan(-mirrored.x, -mirrored.y) / 6.28318530718, other = fract(turn);
-    float across = fwidthCoarse(turn) <= fwidthCoarse(other) ? turn : other;
+    // neighbours all the same: taken for a whole picture apart they would have its smallest version, and there would be a line. So where it jumps
+    // it is counted from another place, for the jump to be on the other side. All four pixels that the card compares have to do the same. One of
+    // them may see it only in the two that it is not compared with, so it asks those as well.
+    float turn = atan(-mirrored.x, -mirrored.y) / 6.28318530718;
+    float jumps = step(0.5, fwidthFine(turn));
+    jumps += fwidthFine(jumps);
+    float across = jumps > 0.5 ? fract(turn) : turn;
     vec3 strength = vec3(uvec3(pc.diffuse, pc.diffuse >> 10, pc.diffuse >> 20) & 1023u) / 1023.0;
     FragColor = vec4(texture(uSurroundings, vec2(across, 0.5 - 0.5 * mirrored.z)).rgb * strength, 0.0);
 }
