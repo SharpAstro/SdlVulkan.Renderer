@@ -239,6 +239,7 @@ public sealed partial class MeshRegionKindsTests(OffscreenGpuFixture gpu)
             DrawPane(renderer, Solid(0.5f), HalfRed);
             renderer.DrawColoredMesh(Pane(0.5f, Red), Identity, Lamp);
             renderer.DrawTexturedMesh(WithPicture(0.5f, Vector3.UnitZ), picture.DescriptorSet, Identity, MeshMaterial.Of(White), Lamp);
+            renderer.DrawMirrored(Solid(0.5f), picture.DescriptorSet, Identity, Vector3.One, Lamp);
         });
         PixelAt(rgba, Centre, Centre).ShouldBe((0, 0, 0, 255));
     }
@@ -287,7 +288,9 @@ public sealed partial class MeshRegionKindsTests(OffscreenGpuFixture gpu)
             renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
             renderer.DrawTexturedMesh(WithPicture(0.6f, Vector3.UnitZ), picture.DescriptorSet, Identity, MeshMaterial.Of(White), Lamp);
             renderer.DrawColoredMesh(Pane(0.4f, Red), Identity, Lamp);
+            renderer.DrawMirrored(Solid(0.4f), tiled.DescriptorSet, Identity, new Vector3(0.5f), Lamp);
             DrawPane(renderer, Solid(0.3f), HalfRed);
+            renderer.DrawColoredMesh(Pane(0.25f, HalfBlue), Identity, AsItIs, Lamp, isSeeThrough: true);
             renderer.DrawTexturedMesh(WithPicture(0.2f, Vector3.UnitZ, repeats: 3f), tiled.DescriptorSet, Identity, MeshMaterial.Of(HalfBlue), Beside, isSeeThrough: true);
             renderer.EndMeshRegion();
             renderer.FillRectangle(new RectInt(new PointInt((int)Size, 8), new PointInt(0, 0)), Green);

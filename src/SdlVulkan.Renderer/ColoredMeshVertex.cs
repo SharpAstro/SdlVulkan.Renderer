@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace SdlVulkan.Renderer;
 
 /// <summary>
-/// A corner of a solid mesh coloured by corner
+/// A corner of a mesh coloured by corner
 /// (<see cref="VkRenderer.DrawColoredMesh(ReadOnlySpan{ColoredMeshVertex}, ReadOnlySpan{float}, in MeshLight)"/>):
 /// where it is, which way the surface faces there, and what it is made of. As the shader reads it, so a buffer of them is
 /// uploaded as it stands.
@@ -22,13 +22,14 @@ public readonly struct ColoredMeshVertex
 
     /// <param name="position">Where the corner is, in the mesh's own space.</param>
     /// <param name="normal">The surface's direction there, of length 1, on either side of it.</param>
-    /// <param name="color">Its colour: lit as <see cref="MeshMaterial.Of"/> has it, without a highlight.</param>
+    /// <param name="color">Its colour: lit as <see cref="MeshMaterial.Of"/> has it, without a highlight. Its alpha is its opacity, which a
+    /// solid has no use for.</param>
     public ColoredMeshVertex(Vector3 position, Vector3 normal, RGBAColor32 color) : this(position, normal)
     {
         // A quarter for the ambient light, and what is left of the colour for the lamp's, so that the two make up exactly that colour.
         var (red, green, blue) = (color.Red / 4, color.Green / 4, color.Blue / 4);
         _ambient = Pack(red, green, blue, 0);
-        _diffuse = Pack(color.Red - red, color.Green - green, color.Blue - blue, 0);
+        _diffuse = Pack(color.Red - red, color.Green - green, color.Blue - blue, color.Alpha);
     }
 
     /// <param name="position">Where the corner is, in the mesh's own space.</param>
@@ -37,7 +38,7 @@ public readonly struct ColoredMeshVertex
     public ColoredMeshVertex(Vector3 position, Vector3 normal, in MeshMaterial material) : this(position, normal)
     {
         _ambient = Pack(material.Ambient + material.Mirrored, 0f);
-        _diffuse = Pack(material.Diffuse, 0f);
+        _diffuse = Pack(material.Diffuse, material.Opacity);
         _specular = Pack(material.Specular, material.Shininess / 127.5f);
     }
 

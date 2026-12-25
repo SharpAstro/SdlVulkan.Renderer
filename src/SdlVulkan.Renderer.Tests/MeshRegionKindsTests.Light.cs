@@ -51,6 +51,7 @@ public sealed partial class MeshRegionKindsTests
             ("a mesh", r => r.DrawMesh(solid, Identity, material, light)),
             ("see-through", r => r.DrawMesh(solid, Identity, material, light, isSeeThrough: true)),
             ("coloured by corner", r => r.DrawColoredMesh(corners, Identity, light)),
+            ("coloured by corner, see-through", r => r.DrawColoredMesh(corners, Identity, AsItIs, light, isSeeThrough: true)),
             ("with a picture", r => r.DrawTexturedMesh(pictured, white.DescriptorSet, Identity, material, light)),
             ("with a picture, see-through", r => r.DrawTexturedMesh(pictured, white.DescriptorSet, Identity, material, light, isSeeThrough: true)),
         ])

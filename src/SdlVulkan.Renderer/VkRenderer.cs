@@ -932,17 +932,35 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         DrawMeshFrom(buffer, byteOffset, vertexCount, mvp, material, light, isSeeThrough);
     }
 
+    /// <summary>All that the corners of a mesh say of it, as they say it.</summary>
+    private static readonly MeshMaterial AsTheCornersHaveIt = new(Vector3.One, Vector3.One, Vector3.One);
+
     /// <summary>
     /// Draws a solid mesh whose corners each have a material of their own, which runs from one corner to the next: a model that has its
     /// colours by point, such as a scan or a plot of stress. Three corners a triangle, depth-tested and lit as
     /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, in MeshMaterial, in MeshLight, bool)"/>'s are.
     /// </summary>
     public void DrawColoredMesh(ReadOnlySpan<ColoredMeshVertex> vertices, ReadOnlySpan<float> mvp, in MeshLight light)
+        => DrawColoredMesh(vertices, mvp, AsTheCornersHaveIt, light);
+
+    /// <summary>
+    /// <see cref="DrawColoredMesh(ReadOnlySpan{ColoredMeshVertex}, ReadOnlySpan{float}, in MeshLight)"/> with the corners' materials multiplied by
+    /// one for all of the mesh, so that it may be lighter, of another tint or see-through in one frame than in the next from the same corners.
+    /// </summary>
+    /// <param name="vertices">The corners.</param>
+    /// <param name="mvp">16 floats, column-major, to clip space.</param>
+    /// <param name="material">What each of the corners' colours, and their opacity, is multiplied by. What it mirrors is added, and its
+    /// shininess, where it has one, takes the place of theirs.</param>
+    /// <param name="light">The light on it.</param>
+    /// <param name="isSeeThrough">Whether what is behind the mesh shows through it, once, as
+    /// <see cref="DrawMesh(ReadOnlySpan{float}, ReadOnlySpan{float}, in MeshMaterial, in MeshLight, bool)"/> has it.</param>
+    public void DrawColoredMesh(ReadOnlySpan<ColoredMeshVertex> vertices, ReadOnlySpan<float> mvp, in MeshMaterial material, in MeshLight light,
+        bool isSeeThrough = false)
     {
         if (!_inMeshRegion || _pipelines?.Mesh is null || vertices.Length < 3) return;
         var offset = Surface.WriteVertices(MemoryMarshal.Cast<ColoredMeshVertex, float>(vertices));
         if (offset == uint.MaxValue) return;
-        DrawColoredMesh(Surface.VertexBuffer, offset, (uint)vertices.Length, mvp, light);
+        DrawColoredMesh(Surface.VertexBuffer, offset, (uint)vertices.Length, mvp, material, light, isSeeThrough);
     }
 
     /// <summary>
@@ -950,14 +968,70 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// (<see cref="CreatePersistentVertexBuffer"/> of the vertices as they stand).
     /// </summary>
     public void DrawColoredMesh(Vortice.Vulkan.VkBuffer buffer, ulong byteOffset, uint vertexCount, ReadOnlySpan<float> mvp, in MeshLight light)
+        => DrawColoredMesh(buffer, byteOffset, vertexCount, mvp, AsTheCornersHaveIt, light);
+
+    /// <summary>
+    /// <see cref="DrawColoredMesh(ReadOnlySpan{ColoredMeshVertex}, ReadOnlySpan{float}, in MeshMaterial, in MeshLight, bool)"/> from a buffer the
+    /// caller keeps (<see cref="CreatePersistentVertexBuffer"/> of the vertices as they stand).
+    /// </summary>
+    public void DrawColoredMesh(Vortice.Vulkan.VkBuffer buffer, ulong byteOffset, uint vertexCount, ReadOnlySpan<float> mvp,
+        in MeshMaterial material, in MeshLight light, bool isSeeThrough = false)
     {
         if (!_inMeshRegion || _pipelines?.Mesh is not { } mesh) return;
         if (mvp.Length < 16 || buffer.IsNull || vertexCount < 3) return;
 
         Span<float> pc = stackalloc float[VkMeshPipeline.PushConstantFloats];
-        WriteMeshConstants(pc, mvp, default, light);
-        BindPipeline(mesh.ByCorner);
+        WriteMeshConstants(pc, mvp, material, light, isSeeThrough);
+        var pass = FirstPass(vertexCount, isSeeThrough);
+        BindPipeline(mesh.Colored(pass));
         BindMeshVertices(mesh.Layout, pc, buffer, byteOffset);
+        Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
+        if (pass != VkMeshPipeline.MeshPass.Nearest) return;
+        BindPipeline(mesh.Colored(VkMeshPipeline.MeshPass.Over));
+        Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
+    }
+
+    /// <summary>
+    /// Adds to a mesh what it mirrors of its surroundings, of which there is a picture. Draw the mesh first, by whichever of the other calls, from
+    /// the same corners and by the same matrix: this is added where that mesh is seen, and nowhere else, however see-through it is and whatever
+    /// holes it has.
+    /// </summary>
+    /// <remarks>
+    /// The picture is a panorama taken where the mesh stands, upright along its z axis: it goes round once from its left to its right, by the
+    /// left hand's turn seen from above, from the direction of -y at its edges over that of y in its middle. Straight up is its upper edge and
+    /// straight down its lower one, and between the two a direction is as high in the picture as it is in space. That is how programs that draw
+    /// CAD models look one up. What a surface mirrors is seen from where its highlights are (<see cref="MeshLight.HighlightsFrom"/>).
+    /// </remarks>
+    /// <param name="vertices">Position and normal of each corner, three corners a triangle.</param>
+    /// <param name="surroundings">The set of the picture's texture, made by <see cref="VkTexture.CreateTiled"/> to begin again across and to have
+    /// its edge drawn on down.</param>
+    /// <param name="mvp">16 floats, column-major, to clip space.</param>
+    /// <param name="strength">How much of the picture is mirrored, in red, green and blue, each from 0 to 1.</param>
+    /// <param name="light">Where the mesh is seen from.</param>
+    public void DrawMirrored(ReadOnlySpan<float> vertices, VkDescriptorSet surroundings, ReadOnlySpan<float> mvp, Vector3 strength, in MeshLight light)
+    {
+        const int floatsPerVertex = (int)(VkMeshPipeline.VertexStride / sizeof(float));
+        if (!_inMeshRegion || _pipelines?.Mesh is null || vertices.Length < floatsPerVertex * 3) return;
+        var offset = Surface.WriteVertices(vertices);
+        if (offset == uint.MaxValue) return;
+        DrawMirrored(Surface.VertexBuffer, offset, (uint)(vertices.Length / floatsPerVertex), surroundings, mvp, strength, light);
+    }
+
+    /// <summary>
+    /// <see cref="DrawMirrored(ReadOnlySpan{float}, VkDescriptorSet, ReadOnlySpan{float}, Vector3, in MeshLight)"/> from a buffer the caller keeps
+    /// (<see cref="CreatePersistentVertexBuffer"/>).
+    /// </summary>
+    public void DrawMirrored(Vortice.Vulkan.VkBuffer buffer, ulong byteOffset, uint vertexCount, VkDescriptorSet surroundings, ReadOnlySpan<float> mvp,
+        Vector3 strength, in MeshLight light)
+    {
+        if (!_inMeshRegion || _pipelines?.Mesh is not { } mesh) return;
+        if (mvp.Length < 16 || buffer.IsNull || surroundings == VkDescriptorSet.Null || vertexCount < 3) return;
+
+        Span<float> pc = stackalloc float[VkMeshPipeline.PushConstantFloats];
+        WriteMeshConstants(pc, mvp, new MeshMaterial(default, strength), light);
+        BindPipeline(mesh.Mirroring(Surface.GraphicsDevice.DescriptorSetLayout));
+        Surface.DeviceApi.vkCmdBindDescriptorSets(_currentCmd, VkPipelineBindPoint.Graphics, mesh.TexturedLayout, 0, 1, &surroundings, 0, null);
+        BindMeshVertices(mesh.TexturedLayout, pc, buffer, byteOffset);
         Surface.DeviceApi.vkCmdDraw(_currentCmd, vertexCount, 1, 0, 0);
     }
 
