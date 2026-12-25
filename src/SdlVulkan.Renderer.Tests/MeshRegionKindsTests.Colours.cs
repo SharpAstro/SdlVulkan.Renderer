@@ -241,6 +241,8 @@ public sealed partial class MeshRegionKindsTests
     [InlineData(-1f, 0f, 0f)]
     [InlineData(1f, 0.5f, -1f)]
     [InlineData(1f, 0.5f, -2f)]
+    [InlineData(1f, 0.5f, 1f)]
+    [InlineData(1f, 0.5f, 2f)]
     public void APanoramaHasNoLineWhereTheAngleJumps(float towards, float at, float slope)
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
@@ -248,7 +250,8 @@ public sealed partial class MeshRegionKindsTests
         // Black where the surface mirrors it, and white for the most part.
         using var panorama = Panorama(ctx, 256, 4, (across, _) => MathF.Abs(across - at - MathF.Round(across - at)) < 0.1f ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
         // It is bent a little, so that it mirrors from one side of that direction to the other. The card works out the differences of four pixels at a time. Where
-        // the jump runs aslant one of them may be alone on its side of it, and in one of four places it is each of them.
+        // the jump runs aslant one of them may be alone on its side of it: with a negative slope the top right or the bottom left one, with a positive slope the
+        // top left or the bottom right one. It is put in four places, half a pixel apart.
         for (var place = 0; place < 4; place++)
         {
             float[] bent = [.. Corners.SelectMany(c =>
