@@ -20,7 +20,8 @@ public sealed partial class MeshRegionKindsTests
     private static Vector3 Law(in MeshMaterial material, in MeshLight light, Vector3 normal)
     {
         var middle = new Vector3(0f, 0f, 0.5f);
-        var toEye = Vector3.Normalize(light.HighlightsFrom is { } from ? from - middle : light.Viewer.W == 0f ? light.Viewer.AsVector3() : light.Viewer.AsVector3() - middle);
+        var place = light.Viewer.W != 0f ? light.Viewer.AsVector3() : light.HighlightsFrom;
+        var toEye = place is { } from && !light.IsSideGiven ? Vector3.Normalize(from - middle) : light.ToViewer;
         var rgb = material.Ambient;
         foreach (var lamp in (MeshLamp[])[light.First, light.Second, light.Third, new(light.ToViewer, light.AtViewer)])
         {
@@ -92,6 +93,7 @@ public sealed partial class MeshRegionKindsTests
         both.Halfway.ShouldBe(both.ToLamp);
         EachKindShouldBe(ctx, Law(Shiny, both, -normal), 0f, normal, Shiny, both);
         EachKindShouldBe(ctx, Law(Shiny, both, -normal), 0f, -normal, Shiny, both);
+        EachKindShouldBe(ctx, Law(Shiny, both, -normal), 0f, normal, Shiny, both with { IsSideGiven = true });
 
         // Nothing but the angle between the two counts, a small one too, where the triangle would have the normal on its other side.
         var aslant = Vector3.Normalize(new Vector3(0.98f, 0f, 0.2f));
@@ -197,6 +199,36 @@ public sealed partial class MeshRegionKindsTests
         {
             var light = new MeshLight(Vector3.UnitX, ToViewer, seenFrom) with { IsSideGiven = true };
             EachKindShouldBe(ctx, Law(Shiny, light, aslant), -0.45f, aslant, Shiny, light);
+        }
+    }
+
+    /// <summary>
+    /// A line along a surface is drawn where the picture has it, and not where the surface is: with the surface's normals, a side that is given and the
+    /// same light it is as light as the surface in the middle of the view, whether that is seen from a place or from nowhere near.
+    /// </summary>
+    [Fact]
+    public void WhatIsDrawnInOtherCoordinatesIsLitAsItsSurface()
+    {
+        if (gpu.Context is not { } ctx) { Skip(); return; }
+
+        // The surface is a hundred units wide and stands off to a side, and the viewer is eighty before the middle of it.
+        var middle = new Vector3(300f, -200f, 60f);
+        var normal = Vector3.Normalize(new Vector3(0.4f, 0.3f, -0.8f));
+        float[] model = [0.02f, 0f, 0f, 0f, 0f, 0.02f, 0f, 0f, 0f, 0f, 0.001f, 0f, -0.02f * middle.X, -0.02f * middle.Y, 0.5f - 0.001f * middle.Z, 1f];
+        float[] surface = [.. Corners.SelectMany(c => new[] { middle.X + 50f * c.X, middle.Y + 50f * c.Y, middle.Z, normal.X, normal.Y, normal.Z })];
+        float[] line = [.. Corners.SelectMany(c => new[] { c.X, c.Y, 0.5f, normal.X, normal.Y, normal.Z })];
+        var seenFrom = middle + 80f * ToViewer;
+        foreach (var light in (MeshLight[])[Beside, Beside with { HighlightsFrom = seenFrom }, new MeshLight(Beside.ToLamp, ToViewer, seenFrom)])
+        {
+            var (on, along) = (Middle(r => r.DrawMesh(surface, model, Shiny, light)), Middle(r => r.DrawMesh(line, Identity, Shiny, light with { IsSideGiven = true })));
+            Vector3.Distance(on, Law(Shiny, Beside, normal)).ShouldBeLessThan(3f);
+            Vector3.Distance(on, along).ShouldBeLessThan(3f);
+        }
+
+        Vector3 Middle(Action<VkRenderer> draw)
+        {
+            var (r, g, b, _) = PixelAt(InRegion(ctx, draw), Centre, Centre);
+            return new Vector3(r, g, b);
         }
     }
 

@@ -33,8 +33,8 @@ vec3 three(uint tens) { return vec3(uvec3(tens, tens >> 10, tens >> 20) & 1023u)
 // the side of the triangle, whose own direction comes from where its pixels are.
 vec3 litSide(vec3 n) {
     vec3 across = cross(dFdx(vPosition), dFdy(vPosition));
-    if ((pc.diffuse >> 31) != 0u) return n;
     if ((pc.kind & 1u) != 0u) return dot(n, unfold(pc.lamps[0].x)) < 0.0 ? -n : n;
+    if ((pc.diffuse >> 31) != 0u) return n;
     vec3 toEye = (pc.specular >> 30) != 0u ? pc.eye - vPosition : unfold(pc.toViewer);
     float facing = dot(n, toEye);
     if (abs(facing) < 0.3 * length(toEye) && dot(across, across) > 0.0) facing = dot(n, across) * dot(across, toEye);
