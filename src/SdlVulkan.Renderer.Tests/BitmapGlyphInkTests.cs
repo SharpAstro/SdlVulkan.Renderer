@@ -89,7 +89,7 @@ public sealed class BitmapGlyphInkTests(OffscreenGpuFixture gpu)
     /// <summary>
     /// A rim that is in the glyph's own pixels is seen only where they are drawn as they are: the tint above paints them all anew. Of a pixel that is partly the glyph's
     /// a black page shows that part alone, and what a white one adds is the rest. So the two say how much of the pixel is the glyph's, and that part may not be darker
-    /// than the glyph is where it hides the page. The bitmaps of SharpAstro.Fonts before 3.3 had their soft edge multiplied by its coverage already, and the atlas does
+    /// than the glyph is where it hides the page. The COLR bitmaps of SharpAstro.Fonts before 3.3 had their soft edge multiplied by its coverage already, and the atlas does
     /// that too (SharpAstro/Fonts.Lib#56).
     /// </summary>
     [Fact]
