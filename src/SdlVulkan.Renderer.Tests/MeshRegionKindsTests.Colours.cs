@@ -234,30 +234,36 @@ public sealed partial class MeshRegionKindsTests
         }
     }
 
-    /// <summary>The angle round the axis has to jump somewhere from its end to its beginning. There is no line there, in whichever direction it is: a pixel beside that
-    /// is not a whole picture from its neighbour.</summary>
+    /// <summary>The angle round the axis has to jump somewhere from its end to its beginning. There is no line there, in whichever direction it is and however it
+    /// runs across the screen: a pixel beside that is not a whole picture from its neighbour.</summary>
     [Theory]
-    [InlineData(1f, 0.5f)]
-    [InlineData(-1f, 0f)]
-    public void APanoramaHasNoLineWhereTheAngleJumps(float towards, float at)
+    [InlineData(1f, 0.5f, 0f)]
+    [InlineData(-1f, 0f, 0f)]
+    [InlineData(1f, 0.5f, -1f)]
+    [InlineData(1f, 0.5f, -2f)]
+    public void APanoramaHasNoLineWhereTheAngleJumps(float towards, float at, float slope)
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
 
         // Black where the surface mirrors it, and white for the most part.
         using var panorama = Panorama(ctx, 256, 4, (across, _) => MathF.Abs(across - at - MathF.Round(across - at)) < 0.1f ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
-        // It is bent a little, so that it mirrors from one side of that direction to the other. That is between two pixels of which the card works out
-        // the difference: an even one and the next.
-        float[] bent = [.. Corners.SelectMany(c =>
+        // It is bent a little, so that it mirrors from one side of that direction to the other. The card works out the differences of four pixels at a time. Where
+        // the jump runs aslant one of them may be alone on its side of it, and in one of four places it is each of them.
+        for (var place = 0; place < 4; place++)
         {
-            var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3(0.3f * (c.X - 2f / Size), towards, 0f)));
-            return new[] { c.X, c.Y, 0.5f, n.X, n.Y, n.Z };
-        })];
-        var rgba = InRegion(ctx, renderer =>
-        {
-            renderer.DrawMesh(bent, Identity, Black, Light);
-            renderer.DrawMirrored(bent, panorama.DescriptorSet, Identity, Vector3.One, Lamp);
-        });
-        for (var x = 0; x < Size; x++) PixelAt(rgba, x, Centre).R.ShouldBeLessThan(3, $"at {x}");
+            float[] bent = [.. Corners.SelectMany(c =>
+            {
+                var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3(0.15f * (c.X + slope * c.Y - (float)place / Size), towards, 0f)));
+                return new[] { c.X, c.Y, 0.5f, n.X, n.Y, n.Z };
+            })];
+            var rgba = InRegion(ctx, renderer =>
+            {
+                renderer.DrawMesh(bent, Identity, Black, Light);
+                renderer.DrawMirrored(bent, panorama.DescriptorSet, Identity, Vector3.One, Lamp);
+            });
+            for (var y = 0; y < Size; y++)
+                for (var x = 0; x < Size; x++) PixelAt(rgba, x, y).R.ShouldBeLessThan(3, $"at {x}, {y} in place {place}");
+        }
     }
 
     // --- Pictures at a flat angle --------------------------------------------------------------------------------------
