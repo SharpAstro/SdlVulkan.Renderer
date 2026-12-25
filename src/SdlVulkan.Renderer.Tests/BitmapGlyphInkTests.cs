@@ -86,6 +86,35 @@ public sealed class BitmapGlyphInkTests(OffscreenGpuFixture gpu)
             .ShouldBeLessThan(200L * Width * Height * 9 / 10, "in another colour it is seen (else the test proves nothing)");
     }
 
+    /// <summary>
+    /// A rim that is in the glyph's own pixels is seen only where they are drawn as they are: the tint above paints them all anew. Of a pixel that is partly the glyph's
+    /// a black page shows that part alone, and what a white one adds is the rest. So the two say how much of the pixel is the glyph's, and that part may not be darker
+    /// than the glyph is where it hides the page. The bitmaps of SharpAstro.Fonts before 3.3 had their soft edge multiplied by its coverage already, and the atlas does
+    /// that too (SharpAstro/Fonts.Lib#56).
+    /// </summary>
+    [Fact]
+    public void AColourGlyphInItsOwnColoursHasNoDarkRim()
+    {
+        using var renderer = RendererOrSkip(out var ctx);
+        foreach (var shift in new[] { 0f, 0.25f, 0.5f, 0.75f })
+        {
+            byte[] On(byte page) => Draw(renderer, ctx, new RGBAColor32(page, page, page, 255), new RGBAColor32(0, 0, 0, 255),
+                r => r.AddBatchedGlyphAtBaseline(Emoji, 40f, Arrows, -1, 20 + shift, 48 + shift));
+
+            var (onWhite, onBlack) = (On(255), On(0));
+            int Covered(int i) => 255 - (onWhite[i] - onBlack[i]);
+
+            var blue = Enumerable.Range(0, Width * Height).Select(static i => (i * 4) + 2).ToArray();
+            var solid = blue.Where(i => Covered(i) == 255).ToArray();
+            solid.Length.ShouldBeGreaterThan(500, "the glyph is drawn, and most of it hides the page");
+            blue.Count(i => Covered(i) is > 30 and < 225).ShouldBeGreaterThan(50, "it has a soft edge");
+
+            var darkest = solid.Min(i => onBlack[i]);
+            darkest.ShouldBeGreaterThan((byte)100, "it has some blue everywhere (else a rim could not be told from it)");
+            blue.Min(i => onBlack[i] - (darkest * Covered(i) / 255)).ShouldBeGreaterThanOrEqualTo(-2, $"{shift} px between two pixels");
+        }
+    }
+
     [Fact]
     public void ABatchMayHoldBothKinds()
     {
