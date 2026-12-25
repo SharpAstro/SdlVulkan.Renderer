@@ -193,6 +193,7 @@ public sealed partial class MeshRegionKindsTests
     [InlineData(1f, 255, 51 + 0, 51)]
     [InlineData(0.5f, 255, 51 + 0, 51 + 128)]
     [InlineData(1f, 128, 26 + 0, 26 + 127)]
+    [InlineData(0f, 255, 51 + 0, 255)]
     public void WhatASurfaceMirrorsIsNotTakenDown(float opacity, byte alpha, int red, int blue)
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
@@ -230,6 +231,21 @@ public sealed partial class MeshRegionKindsTests
             renderer.DrawMesh(Solid(0.75f), Identity, Blue, Light);
         });
         PixelAt(rgba, 48, 16).ShouldBe(isThere ? (0, 255, 0, 255) : (0, 0, 255, 255));
+    }
+
+    /// <summary>The material's opacity is for see-through draws: a solid with a picture is there whole at any.</summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(127f / 255f)]
+    [InlineData(0.6f)]
+    public void TheMaterialsOpacityDoesNotCutASolidWithAPicture(float opacity)
+    {
+        if (gpu.Context is not { } ctx) { Skip(); return; }
+
+        using var picture = Quarters(ctx, 200);
+        var rgba = InRegion(ctx, renderer => renderer.DrawTexturedMesh(WithPicture(0.25f, Vector3.UnitZ), picture.DescriptorSet, Identity,
+            MeshMaterial.Of(White) with { Opacity = opacity }, Lamp));
+        PixelAt(rgba, 48, 16).ShouldBe((0, 255, 0, 255));
     }
 
     /// <summary>More light than makes white does not make a picture brighter than it is.</summary>

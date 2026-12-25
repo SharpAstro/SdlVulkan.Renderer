@@ -110,6 +110,23 @@ public sealed class MeshLightTests
         VkTexture.WithSmallerVersions(Rgba((200, 0, 0, 0), (100, 0, 0, 0)), 2, 1)[8..].ShouldBe(Rgba((150, 0, 0, 0)));
     }
 
+    /// <summary>A picture that is not a power of two keeps its mean to the last pixel: the texels of an odd side all count.</summary>
+    [Theory]
+    [InlineData(6, 6, 2, 85)]
+    [InlineData(5, 1, 1, 51)]
+    [InlineData(1, 7, 1, 36)]
+    [InlineData(7, 5, 2, 73)]
+    public void AnOddSidesLastTexelsCount(int width, int height, int white, int mean)
+    {
+        // Black, with the last `white` columns white, or the last rows where there is but one column.
+        var picture = Rgba([.. Enumerable.Range(0, width * height).Select(i =>
+        {
+            var level = (byte)((width > 1 ? i % width >= width - white : i / width >= height - white) ? 255 : 0);
+            return (level, level, level, (byte)255);
+        })]);
+        VkTexture.WithSmallerVersions(picture, width, height)[^4..].ShouldBe(Rgba(((byte)mean, (byte)mean, (byte)mean, 255)));
+    }
+
     [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(5, 3, 15 + 2 + 1)]

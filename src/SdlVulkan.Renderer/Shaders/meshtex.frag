@@ -38,13 +38,14 @@ vec3 litSide(vec3 n, vec3 toLamp) {
 
 void main() {
     // Drawn as a solid a texel is there or not, and one that is there hides all that is behind it: what is cut out so leaves the target as
-    // solid as it was. Drawn see-through it hides its share, and only one that is as good as clear is left out.
+    // solid as it was. Drawn see-through it hides its share, and only one that is as good as clear is left out. The picture alone says
+    // which is which: the material's opacity is for see-through draws, and at 0 what the surface mirrors is still there.
     vec4 texel = texture(uTexture, vTexCoord);
     float opacity = texel.a * pc.diffuse.a;
     bool isSeeThrough = (pc.kind & 2u) != 0u;
     vec3 toLamp = unfold(pc.toLamp);
     vec3 n = litSide(normalize(vNormal), toLamp);
-    if (opacity < (isSeeThrough ? 0.004 : 0.5)) discard;
+    if (texel.a < (isSeeThrough ? 0.004 : 0.5)) discard;
 
     // mesh.frag's light. The picture is what the surface is made of, so it takes the ambient and the diffuse light; the highlight lies on
     // top of it, in the lamp's colour.
