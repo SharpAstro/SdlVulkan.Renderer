@@ -7,6 +7,14 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.6
+
+**Dependencies only: SharpAstro.DIR 14.10**, which takes SharpAstro.Fonts 3.4 (SharpAstro/Fonts.Lib#56, SharpAstro/Fonts.Lib#58). A colour glyph that is drawn in its
+own colours has no dark rim now. The bitmaps came with their soft edge multiplied by its coverage already, and drawing them multiplied it
+once more, so the edge of nearly every emoji was too dark on a light page, by up to 64 levels. Nothing changed in this library's code.
+`BitmapGlyphInkTests` holds it, with a glyph that no tint repaints. Under `ColorGlyphTint`, a night palette's, a dark glyph and one of a few
+shades are drawn brighter than before, so that they can be read there.
+
 ## 9.5
 
 **Up to four lamps light a mesh, highlights are where the viewer sees them from where they stand, and a picture may have something else than
