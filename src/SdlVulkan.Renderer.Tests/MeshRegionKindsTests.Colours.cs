@@ -251,12 +251,13 @@ public sealed partial class MeshRegionKindsTests
         using var panorama = Panorama(ctx, 256, 4, (across, _) => MathF.Abs(across - at - MathF.Round(across - at)) < 0.1f ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
         // It is bent a little, so that it mirrors from one side of that direction to the other. The card works out the differences of four pixels at a time. Where
         // the jump runs aslant one of them may be alone on its side of it: with a negative slope the top right or the bottom left one, with a positive slope the
-        // top left or the bottom right one. It is put in four places, half a pixel apart.
+        // top left or the bottom right one, so there it is bent the other way:
+        // bent the same way, that pixel would draw no line. It is put in four places, half a pixel apart.
         for (var place = 0; place < 4; place++)
         {
             float[] bent = [.. Corners.SelectMany(c =>
             {
-                var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3(0.15f * (c.X + slope * c.Y - (float)place / Size), towards, 0f)));
+                var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3((slope > 0f ? -0.15f : 0.15f) * (c.X + slope * c.Y - (float)place / Size), towards, 0f)));
                 return new[] { c.X, c.Y, 0.5f, n.X, n.Y, n.Z };
             })];
             var rgba = InRegion(ctx, renderer =>
