@@ -176,36 +176,57 @@ public sealed unsafe partial class VkTexture : IDisposable
     /// <summary>
     /// A picture of packed RGBA pixels and behind it its smaller versions, for <see cref="CreateTiled"/>. No device is asked, so a worker
     /// can make it. A pixel is the mean of the four it stands for, their colours by their opacity: what is clear lends nothing of a colour
-    /// that nobody sees to the edge beside it.
+    /// that nobody sees to the edge beside it. Where a side is odd a pixel stands for parts of three texels along it, so that every texel
+    /// counts alike and the picture keeps its mean.
     /// </summary>
     public static byte[] WithSmallerVersions(ReadOnlySpan<byte> rgba, int width, int height)
     {
         var all = new byte[SmallerVersions(width, height).Bytes];
         rgba[..checked(4 * width * height)].CopyTo(all);
         var from = 0;
+        Span<int> across = stackalloc int[3], down = stackalloc int[3];
         for (var (w, h) = (width, height); w > 1 || h > 1;)
         {
             var (smallW, smallH, to) = (Math.Max(1, w / 2), Math.Max(1, h / 2), from + 4 * w * h);
             for (var y = 0; y < smallH; y++)
+            {
+                var (rows, rowsTotal) = Shares(y, h, down);
                 for (var x = 0; x < smallW; x++)
                 {
-                    int red = 0, green = 0, blue = 0, opacity = 0, plainRed = 0, plainGreen = 0, plainBlue = 0;
-                    for (var k = 0; k < 4; k++)
-                    {
-                        var at = from + 4 * (Math.Min(2 * y + k / 2, h - 1) * w + Math.Min(2 * x + k % 2, w - 1));
-                        int r = all[at], g = all[at + 1], b = all[at + 2], a = all[at + 3];
-                        (red, green, blue, opacity) = (red + r * a, green + g * a, blue + b * a, opacity + a);
-                        (plainRed, plainGreen, plainBlue) = (plainRed + r, plainGreen + g, plainBlue + b);
-                    }
+                    var (columns, columnsTotal) = Shares(x, w, across);
+                    long red = 0, green = 0, blue = 0, opacity = 0, plainRed = 0, plainGreen = 0, plainBlue = 0;
+                    for (var row = 0; row < rows; row++)
+                        for (var column = 0; column < columns; column++)
+                        {
+                            var at = from + 4 * ((2 * y + row) * w + 2 * x + column);
+                            var share = (long)down[row] * across[column];
+                            long r = all[at] * share, g = all[at + 1] * share, b = all[at + 2] * share, a = all[at + 3];
+                            (red, green, blue, opacity) = (red + r * a, green + g * a, blue + b * a, opacity + a * share);
+                            (plainRed, plainGreen, plainBlue) = (plainRed + r, plainGreen + g, plainBlue + b);
+                        }
+                    var total = (long)rowsTotal * columnsTotal;
                     var pixel = all.AsSpan(to + 4 * (y * smallW + x), 4);
                     (pixel[0], pixel[1], pixel[2]) = opacity > 0
                         ? ((byte)((red + opacity / 2) / opacity), (byte)((green + opacity / 2) / opacity), (byte)((blue + opacity / 2) / opacity))
-                        : ((byte)((plainRed + 2) / 4), (byte)((plainGreen + 2) / 4), (byte)((plainBlue + 2) / 4));
-                    pixel[3] = (byte)((opacity + 2) / 4);
+                        : ((byte)((plainRed + total / 2) / total), (byte)((plainGreen + total / 2) / total), (byte)((plainBlue + total / 2) / total));
+                    pixel[3] = (byte)((opacity + total / 2) / total);
                 }
+            }
             (from, w, h) = (to, smallW, smallH);
         }
         return all;
+
+        // What pixel i of a side half as long takes of the texels from 2i on along a side of `length`: how many of them, how much of each
+        // (in `shares`), and the sum of that. An odd side of 2n + 1 has n pixels, each over 2 + 1/n texels: n - i of the first, n of the
+        // middle one and i + 1 of the third, so each texel is shared out in full.
+        static (int Count, int Total) Shares(int i, int length, Span<int> shares)
+        {
+            var n = length / 2;
+            if (length == 1) { shares[0] = 1; return (1, 1); }
+            if (length % 2 == 0) { shares[0] = shares[1] = 1; return (2, 2); }
+            (shares[0], shares[1], shares[2]) = (n - i, n, i + 1);
+            return (3, length);
+        }
     }
 
     private static VkTexture Create(VulkanContext ctx, ReadOnlySpan<byte> pixelData, int width, int height,

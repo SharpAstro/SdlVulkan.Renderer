@@ -12,7 +12,9 @@ this file disagrees with. Bump it there and add the entry here, in the same comm
 **A mesh region lights its surfaces by a lamp beside the viewer, and a mesh may be see-through, coloured by corner, or have a picture on
 it.** All of them are drawn between `BeginMeshRegion` and `EndMeshRegion`, sort by the depth of what the region has already drawn, and do
 nothing where no region is open. Additive: the calls of `DrawMesh` there were stay, and what they draw is the same but for a level where a
-channel is rounded.
+channel is rounded. One thing is not additive: the push constants of the public `VkMeshPipeline` grew from 28 floats to 32, and from the
+17th on they mean something else. A caller of `VkMeshPipeline.Draw` that builds the old block of 28 draws nothing and is told nothing;
+`VkRenderer`'s calls need no change.
 
 - **A light and a material** (`MeshLight`, `MeshMaterial`), for new overloads of `DrawMesh` and for all the rest. There was one direction
   for the lamp and the highlight, the lamp lit both sides of a surface, and a quarter of the colour stood for the ambient light, so a
