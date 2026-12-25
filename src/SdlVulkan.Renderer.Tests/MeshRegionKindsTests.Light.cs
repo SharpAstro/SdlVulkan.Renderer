@@ -204,7 +204,8 @@ public sealed partial class MeshRegionKindsTests
 
     /// <summary>
     /// A line along a surface is drawn where the picture has it, and not where the surface is: with the surface's normals, a side that is given and the
-    /// same light it is as light as the surface in the middle of the view, whether that is seen from a place or from nowhere near.
+    /// same light it is as light as the surface in the middle of the view, whether that is seen from nowhere near or from a place that lies from there
+    /// towards the viewer.
     /// </summary>
     [Fact]
     public void WhatIsDrawnInOtherCoordinatesIsLitAsItsSurface()

@@ -105,9 +105,10 @@ public readonly record struct MeshLight
     /// </summary>
     /// <remarks>
     /// Its corners say nothing of where on the surface it is either, so its highlight is seen from <see cref="ToViewer"/>, as in a parallel view
-    /// that names no place. It is then as light as the surface in such a view, and otherwise where the surface is seen from that direction, in
-    /// the middle of the view; beside that a highlight on the surface is a little elsewhere. A lamp that lights both sides alike
-    /// (<see cref="FromBothSides"/>) does so here too.
+    /// that names no place. It is then as light as the surface in such a view. In a perspective it is so in the middle of the view, and beside that
+    /// a highlight on the surface is a little elsewhere. With <see cref="HighlightsFrom"/> it is so in the middle of the view only if that place
+    /// lies from there towards <see cref="ToViewer"/>, which nothing asks of it: with the place aside, the two have their highlights from
+    /// different directions, there too. A lamp that lights both sides alike (<see cref="FromBothSides"/>) does so here too.
     /// </remarks>
     public bool IsSideGiven { get; init; }
 
