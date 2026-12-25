@@ -42,9 +42,9 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     }
 
     /// <summary>
-    /// Push-constant floats: <c>mat4 mvp</c> (16), the diffuse colour and the opacity (4), the highlight and its power (4), where it is
-    /// seen from (4), and four packed numbers: the ambient colour, the direction to the lamp, that half way to the viewer, and the kind
-    /// of draw. 128 bytes, which every device offers and no more.
+    /// Push-constant floats: <c>mat4 mvp</c> (16), and 16 numbers most of which are packed, as <c>mesh.frag</c> has them: four for the
+    /// material, four for where it is seen from, one for the kind of draw, and seven for the lamps. 128 bytes, which every device offers and
+    /// no more.
     /// </summary>
     public const int PushConstantFloats = 32;
 

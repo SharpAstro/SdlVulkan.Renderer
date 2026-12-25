@@ -1047,17 +1047,30 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     private void WriteMeshConstants(Span<float> pc, ReadOnlySpan<float> mvp, in MeshMaterial material, in MeshLight light, bool isSeeThrough = false)
     {
         WriteMeshMatrix(pc, mvp);
-        material.Diffuse.CopyTo(pc[16..]);
-        pc[19] = material.Opacity;
-        material.Specular.CopyTo(pc[20..]);
-        pc[23] = material.Shininess;
-        light.Viewer.CopyTo(pc[24..]);
-        var packed = MemoryMarshal.Cast<float, uint>(pc[28..]);
-        packed[0] = Ten(material.Ambient.X) | Ten(material.Ambient.Y) << 10 | Ten(material.Ambient.Z) << 20;
-        packed[1] = Folded(light.ToLamp);
-        packed[2] = Folded(light.Halfway);
-        packed[3] = (light.IsFromBothSides ? 1u : 0u) | (isSeeThrough ? 2u : 0u)
-            | Ten(material.Mirrored.X) << 2 | Ten(material.Mirrored.Y) << 12 | Ten(material.Mirrored.Z) << 22;
+        // As mesh.frag has them, one number after the other.
+        var packed = MemoryMarshal.Cast<float, uint>(pc[16..]);
+        var isPerspective = light.Viewer.W != 0f;
+        var place = isPerspective ? light.Viewer.AsVector3() : light.HighlightsFrom;
+        var eye = place ?? light.ToViewer;
+        packed[0] = Tens(material.Diffuse) | (place is not null ? 1u << 30 : 0u) | (light.IsSideGiven ? 1u << 31 : 0u);
+        packed[1] = Tens(material.Specular) | (isPerspective ? 1u << 30 : 0u);
+        packed[2] = BitConverter.HalfToUInt16Bits((Half)material.Opacity) | (uint)BitConverter.HalfToUInt16Bits((Half)material.Shininess) << 16;
+        packed[3] = Tens(material.Ambient);
+        (pc[20], pc[21], pc[22]) = (eye.X, eye.Y, eye.Z);
+        packed[7] = Folded(light.ToViewer);
+        packed[8] = (light.IsFromBothSides ? 1u : 0u) | (isSeeThrough ? 2u : 0u) | Tens(material.Mirrored) << 2;
+        packed[9] = Tens(light.AtViewer);
+        WriteLamp(packed[10..], light.First);
+        WriteLamp(packed[12..], light.Second);
+        WriteLamp(packed[14..], light.Third);
+
+        static void WriteLamp(Span<uint> to, in MeshLamp lamp)
+        {
+            var color = Tens(lamp.Color);
+            (to[0], to[1]) = (Folded(lamp.Towards), color == 0u || !lamp.IsOnBothSides ? color : color | 1u << 30);
+        }
+
+        static uint Tens(Vector3 color) => Ten(color.X) | Ten(color.Y) << 10 | Ten(color.Z) << 20;
 
         static uint Ten(float share) => (uint)MathF.Round(Math.Clamp(share, 0f, 1f) * 1023f);
 

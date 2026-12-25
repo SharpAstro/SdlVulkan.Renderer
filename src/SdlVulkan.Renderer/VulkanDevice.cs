@@ -89,9 +89,36 @@ public sealed unsafe partial class VulkanDevice : IDisposable
     /// samplers carry no per-image state.</summary>
     public VkSampler LinearClampSampler { get; }
 
-    /// <summary>The sampler of every picture that repeats past its edges and is seen from any distance
-    /// (<see cref="VkTexture.CreateTiled"/>): linear, also between its smaller versions.</summary>
-    internal VkSampler LinearRepeatSampler { get; }
+    private readonly Dictionary<(PictureBeyond Across, PictureBeyond Down), VkSampler> _pictureSamplers = [];
+
+    /// <summary>The sampler of every picture on a mesh that has this beyond its edges (<see cref="VkTexture.CreateTiled"/>): linear, also
+    /// between its smaller versions. Made when one is first asked for.</summary>
+    internal VkSampler PictureSampler(PictureBeyond across, PictureBeyond down)
+    {
+        lock (_pictureSamplers)
+        {
+            if (_pictureSamplers.TryGetValue((across, down), out var known)) return known;
+            VkSamplerCreateInfo info = new()
+            {
+                magFilter = VkFilter.Linear,
+                minFilter = VkFilter.Linear,
+                addressModeU = ModeOf(across),
+                addressModeV = ModeOf(down),
+                addressModeW = VkSamplerAddressMode.Repeat,
+                mipmapMode = VkSamplerMipmapMode.Linear,
+                maxLod = 1000.0f                                    // VK_LOD_CLAMP_NONE: every version there is.
+            };
+            DeviceApi.vkCreateSampler(&info, null, out var sampler).CheckResult();
+            return _pictureSamplers[(across, down)] = sampler;
+        }
+
+        static VkSamplerAddressMode ModeOf(PictureBeyond beyond) => beyond switch
+        {
+            PictureBeyond.Mirrored => VkSamplerAddressMode.MirroredRepeat,
+            PictureBeyond.Edge => VkSamplerAddressMode.ClampToEdge,
+            _ => VkSamplerAddressMode.Repeat,
+        };
+    }
 
     public VkDescriptorSetLayout DescriptorSetLayout { get; }
     public VkDescriptorSet DescriptorSet { get; }
@@ -355,19 +382,6 @@ public sealed unsafe partial class VulkanDevice : IDisposable
         };
         deviceApi.vkCreateSampler(&samplerCI, null, out var sharedSampler).CheckResult();
         LinearClampSampler = sharedSampler;
-
-        VkSamplerCreateInfo tiledCI = new()
-        {
-            magFilter = VkFilter.Linear,
-            minFilter = VkFilter.Linear,
-            addressModeU = VkSamplerAddressMode.Repeat,
-            addressModeV = VkSamplerAddressMode.Repeat,
-            addressModeW = VkSamplerAddressMode.Repeat,
-            mipmapMode = VkSamplerMipmapMode.Linear,
-            maxLod = 1000.0f                                        // VK_LOD_CLAMP_NONE: every version there is.
-        };
-        deviceApi.vkCreateSampler(&tiledCI, null, out var tiledSampler).CheckResult();
-        LinearRepeatSampler = tiledSampler;
 
         CreatePipelineCache();
     }
@@ -1400,7 +1414,8 @@ public sealed unsafe partial class VulkanDevice : IDisposable
         if (_oneShotFence != VkFence.Null)
             DeviceApi.vkDestroyFence(_oneShotFence);
         DeviceApi.vkDestroySampler(LinearClampSampler);
-        DeviceApi.vkDestroySampler(LinearRepeatSampler);
+        foreach (var sampler in _pictureSamplers.Values)
+            DeviceApi.vkDestroySampler(sampler);
         DeviceApi.vkDestroyPipelineLayout(PipelineLayout);
         DeviceApi.vkDestroyDescriptorSetLayout(DescriptorSetLayout);
         DeviceApi.vkDestroyPipelineLayout(MaskedPipelineLayout);

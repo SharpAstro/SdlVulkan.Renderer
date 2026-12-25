@@ -59,6 +59,23 @@ public sealed class MeshLightTests
         }
     }
 
+    /// <summary>Of several lamps each may be named by a direction of any length, or by none, which is at the viewer; one lamp is white.</summary>
+    [Fact]
+    public void SeveralLampsHaveTheirColoursAndDirections()
+    {
+        Vector3 blue = new(0f, 0f, 1f), grey = new(0.3f);
+        var light = MeshLight.FromLamps(new Vector3(0f, 0f, 5f), new MeshLamp(new Vector3(9f, 0f, 0f), blue), new MeshLamp(default, grey, IsOnBothSides: true),
+            atViewer: grey, seenFrom: new Vector3(1f, 2f, 3f));
+        (light.First, light.Second).ShouldBe((new MeshLamp(Vector3.UnitX, blue), new MeshLamp(Vector3.UnitZ, grey, true)));
+        light.Third.Color.ShouldBe(Vector3.Zero);
+        (light.ToViewer, light.AtViewer, light.Viewer).ShouldBe((Vector3.UnitZ, grey, new Vector4(1f, 2f, 3f, 1f)));
+        (light.ToLamp, light.IsFromBothSides).ShouldBe((Vector3.UnitX, false));
+
+        var one = new MeshLight(Vector3.UnitY, Vector3.UnitZ);
+        (one.First, one.AtViewer, one.Second.Color).ShouldBe((new MeshLamp(Vector3.UnitY, Vector3.One), Vector3.Zero, Vector3.Zero));
+        (MeshLight.FromBothSides(Vector3.UnitY).First, MeshLight.FromBothSides(Vector3.UnitY).ToViewer).ShouldBe((new MeshLamp(Vector3.UnitY, Vector3.One), Vector3.UnitY));
+    }
+
     [Fact]
     public void AColourIsAQuarterAmbientLight()
     {

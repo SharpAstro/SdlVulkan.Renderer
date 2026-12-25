@@ -143,20 +143,22 @@ public sealed unsafe partial class VkTexture : IDisposable
         => Create(ctx, pixelData, width, height, format, levels: 1, StagingBytes(format, width, height), ctx.LinearClampSampler);
 
     /// <summary>
-    /// A texture of packed RGBA pixels that repeats past its edges and may be seen from any distance, for a picture on a mesh: it tiles a
-    /// wall, and from afar is taken from a smaller version of itself, without which the wall would flicker with single pixels. Uploaded as
-    /// <see cref="CreateDeferred"/>'s are.
+    /// A texture of packed RGBA pixels that may be seen from any distance, for a picture on a mesh: from afar it is taken from a smaller version
+    /// of itself, without which a wall tiled with it would flicker with single pixels. Uploaded as <see cref="CreateDeferred"/>'s are.
     /// </summary>
     /// <param name="ctx">The context it is drawn in.</param>
     /// <param name="versions">What <see cref="WithSmallerVersions"/> makes of the picture.</param>
     /// <param name="width">How wide the picture itself is.</param>
     /// <param name="height">How high it is.</param>
-    public static VkTexture CreateTiled(VulkanContext ctx, ReadOnlySpan<byte> versions, int width, int height)
+    /// <param name="across">What is to the left and the right of it.</param>
+    /// <param name="down">What is above and below it.</param>
+    public static VkTexture CreateTiled(VulkanContext ctx, ReadOnlySpan<byte> versions, int width, int height,
+        PictureBeyond across = PictureBeyond.Again, PictureBeyond down = PictureBeyond.Again)
     {
         var (levels, bytes) = SmallerVersions(width, height);
         if (versions.Length != bytes)
             throw new ArgumentException($"{versions.Length} bytes are not a picture of {width} x {height} with its smaller versions, which take {bytes}.", nameof(versions));
-        return Create(ctx, versions, width, height, VkFormat.R8G8B8A8Unorm, levels, bytes, ctx.GraphicsDevice.LinearRepeatSampler);
+        return Create(ctx, versions, width, height, VkFormat.R8G8B8A8Unorm, levels, bytes, ctx.GraphicsDevice.PictureSampler(across, down));
     }
 
     /// <summary>How many versions a picture has with those half as wide and high as the one before, down to a single pixel, and their bytes.</summary>
