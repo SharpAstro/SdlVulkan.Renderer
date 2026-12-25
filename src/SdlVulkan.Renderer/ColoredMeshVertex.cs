@@ -34,7 +34,8 @@ public readonly struct ColoredMeshVertex
 
     /// <param name="position">Where the corner is, in the mesh's own space.</param>
     /// <param name="normal">The surface's direction there, of length 1, on either side of it.</param>
-    /// <param name="material">What the surface is made of there; a solid has no use for its opacity.</param>
+    /// <param name="material">What the surface is made of there; a solid has no use for its opacity. What it mirrors is kept with its ambient colour, so
+    /// that a see-through mesh takes it down with its opacity: what the mesh as a whole mirrors is there in full.</param>
     public ColoredMeshVertex(Vector3 position, Vector3 normal, in MeshMaterial material) : this(position, normal)
     {
         _ambient = Pack(material.Ambient + material.Mirrored, 0f);

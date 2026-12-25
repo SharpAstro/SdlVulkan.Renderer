@@ -40,9 +40,6 @@ public sealed unsafe class VkMeshPipeline : IDisposable
 
         /// <summary>Both halves in one, for a see-through mesh that cannot lie over itself.</summary>
         Once,
-
-        /// <summary>It adds to what is there where a mesh has been drawn, at that mesh's own depth, and leaves none.</summary>
-        Added,
     }
 
     /// <summary>
@@ -137,7 +134,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     /// </summary>
     public VkPipeline Mirroring(VkDescriptorSetLayout setLayout)
         => _mirroring != VkPipeline.Null ? _mirroring
-            : _mirroring = CreatePlain(_deviceApi, _cache, _renderPass, _samples, WithPicture(setLayout), MeshPass.Added, "meshmirror.frag");
+            : _mirroring = CreatePlain(_deviceApi, _cache, _renderPass, _samples, WithPicture(setLayout), null, "meshmirror.frag");
 
     private VkPipelineLayout WithPicture(VkDescriptorSetLayout setLayout)
         => _texturedLayout != VkPipelineLayout.Null ? _texturedLayout : _texturedLayout = CreateLayout(_deviceApi, setLayout);
@@ -164,7 +161,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
     }
 
     private static VkPipeline CreatePlain(VkDeviceApi deviceApi, VkPipelineCache cache, VkRenderPass renderPass,
-        VkSampleCountFlags msaaSamples, VkPipelineLayout layout, MeshPass pass, string fragmentShader = "mesh.frag")
+        VkSampleCountFlags msaaSamples, VkPipelineLayout layout, MeshPass? pass, string fragmentShader = "mesh.frag")
     {
         VkVertexInputBindingDescription binding = new(VertexStride);
         var attributes = stackalloc VkVertexInputAttributeDescription[2];
@@ -194,10 +191,11 @@ public sealed unsafe class VkMeshPipeline : IDisposable
         return layout;
     }
 
+    // Without a pass what it draws is added to a mesh that has been drawn, and leaves no depth.
     private static VkPipeline CreatePipeline(VkDeviceApi deviceApi, VkPipelineCache cache, VkRenderPass renderPass,
         VkSampleCountFlags msaaSamples, VkPipelineLayout layout, string vertexShader, string fragmentShader,
         VkVertexInputBindingDescription* binding, VkVertexInputAttributeDescription* attributes, uint attributeCount,
-        MeshPass pass)
+        MeshPass? pass)
     {
         var vertModule = VkPipelineSet.LoadEmbeddedModule(deviceApi, vertexShader);
         var fragModule = VkPipelineSet.LoadEmbeddedModule(deviceApi, fragmentShader);
@@ -245,11 +243,11 @@ public sealed unsafe class VkMeshPipeline : IDisposable
             VkPipelineDepthStencilStateCreateInfo depthStencil = new()
             {
                 depthTestEnable = true,
-                depthWriteEnable = pass is not (MeshPass.Over or MeshPass.Added),
+                depthWriteEnable = pass is not (MeshPass.Over or null),
                 depthCompareOp = pass switch
                 {
                     MeshPass.Over or MeshPass.Once => VkCompareOp.LessOrEqual,
-                    MeshPass.Added => VkCompareOp.Equal,
+                    null => VkCompareOp.Equal,
                     _ => VkCompareOp.Less
                 },
                 depthBoundsTestEnable = false,
@@ -266,7 +264,7 @@ public sealed unsafe class VkMeshPipeline : IDisposable
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 colorWriteMask = pass == MeshPass.Nearest ? VkColorComponentFlags.None : VkColorComponentFlags.All,
-                blendEnable = pass is MeshPass.Over or MeshPass.Once or MeshPass.Added,
+                blendEnable = pass is MeshPass.Over or MeshPass.Once or null,
                 srcColorBlendFactor = VkBlendFactor.One,
                 // What is added has an alpha of 0, and so leaves that of the target as well.
                 dstColorBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
