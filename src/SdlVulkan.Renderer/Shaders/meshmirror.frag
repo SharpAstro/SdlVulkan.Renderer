@@ -18,13 +18,11 @@ void main() {
     // The same for either side of the normal, so it does not matter which of them is seen.
     vec3 toEye = (pc.diffuse >> 30 & 1u) != 0u ? normalize(pc.eye - vPosition) : pc.eye;
     vec3 mirrored = reflect(-toEye, normalize(vNormal));
-    vec2 at = vec2(atan(-mirrored.x, -mirrored.y) / 6.28318530718, 0.5 - 0.5 * mirrored.z);
-    // In the direction of y the angle jumps by a whole turn, in the middle of the picture: one pixel is half a picture from its beginning and the
-    // next as far before it. They are neighbours all the same: taken for a whole picture apart they would have its smallest version, and there
-    // would be a line.
-    vec2 across = dFdx(at), down = dFdy(at);
-    across.x -= round(across.x);
-    down.x -= round(down.x);
+    // The angle round the axis jumps by a whole turn in one direction, where one pixel is at its end and the next at its beginning. They are
+    // neighbours all the same: taken for a whole picture apart they would have its smallest version, and there would be a line. So it is reckoned
+    // from two places, for it to jump in the direction of y or of -y, and the one is taken that does not here.
+    float turn = atan(-mirrored.x, -mirrored.y) / 6.28318530718, other = fract(turn);
+    float across = fwidthCoarse(turn) <= fwidthCoarse(other) ? turn : other;
     vec3 strength = vec3(uvec3(pc.diffuse, pc.diffuse >> 10, pc.diffuse >> 20) & 1023u) / 1023.0;
-    FragColor = vec4(textureGrad(uSurroundings, at, across, down).rgb * strength, 0.0);
+    FragColor = vec4(texture(uSurroundings, vec2(across, 0.5 - 0.5 * mirrored.z)).rgb * strength, 0.0);
 }

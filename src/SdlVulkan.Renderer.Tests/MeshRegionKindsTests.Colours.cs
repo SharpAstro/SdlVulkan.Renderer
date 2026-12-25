@@ -234,20 +234,22 @@ public sealed partial class MeshRegionKindsTests
         }
     }
 
-    /// <summary>Where the angle round the axis jumps from its end to its beginning, in the direction of y, there is no line: a pixel beside that is not a whole
-    /// picture from its neighbour.</summary>
-    [Fact]
-    public void APanoramaHasNoLineWhereTheAngleJumps()
+    /// <summary>The angle round the axis has to jump somewhere from its end to its beginning. There is no line there, in whichever direction it is: a pixel beside that
+    /// is not a whole picture from its neighbour.</summary>
+    [Theory]
+    [InlineData(1f, 0.5f)]
+    [InlineData(-1f, 0f)]
+    public void APanoramaHasNoLineWhereTheAngleJumps(float towards, float at)
     {
         if (gpu.Context is not { } ctx) { Skip(); return; }
 
-        // Black in its middle, and white for the most part.
-        using var panorama = Panorama(ctx, 256, 4, (across, _) => MathF.Abs(across - 0.5f) < 0.1f ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
-        // A surface that is bent a little, so that it mirrors from one side of y to the other. That is between two pixels of which the card works out
+        // Black where the surface mirrors it, and white for the most part.
+        using var panorama = Panorama(ctx, 256, 4, (across, _) => MathF.Abs(across - at - MathF.Round(across - at)) < 0.1f ? ((byte)0, (byte)0, (byte)0) : ((byte)255, (byte)255, (byte)255));
+        // It is bent a little, so that it mirrors from one side of that direction to the other. That is between two pixels of which the card works out
         // the difference: an even one and the next.
         float[] bent = [.. Corners.SelectMany(c =>
         {
-            var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3(0.3f * (c.X - 2f / Size), 1f, 0f)));
+            var n = Vector3.Normalize(Vector3.UnitZ + Vector3.Normalize(new Vector3(0.3f * (c.X - 2f / Size), towards, 0f)));
             return new[] { c.X, c.Y, 0.5f, n.X, n.Y, n.Z };
         })];
         var rgba = InRegion(ctx, renderer =>
