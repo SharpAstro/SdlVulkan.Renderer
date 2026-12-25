@@ -103,6 +103,12 @@ public readonly record struct MeshLight
     /// Whether every normal is on the side that is seen already, so that none is turned to it: for what is drawn in other coordinates than its
     /// normals are in, such as a line of a few pixels along the edge of a surface, whose own triangles say nothing of how that faces.
     /// </summary>
+    /// <remarks>
+    /// Its corners say nothing of where on the surface it is either, so its highlight is seen from <see cref="ToViewer"/>, as in a parallel view
+    /// that names no place. It is then as light as the surface in such a view, and otherwise where the surface is seen from that direction, in
+    /// the middle of the view; beside that a highlight on the surface is a little elsewhere. A lamp that lights both sides alike
+    /// (<see cref="FromBothSides"/>) does so here too.
+    /// </remarks>
     public bool IsSideGiven { get; init; }
 
     /// <summary>A direction as a point of the square an octahedron unfolds to, each number -1 to 1; none at all is the square's middle.</summary>

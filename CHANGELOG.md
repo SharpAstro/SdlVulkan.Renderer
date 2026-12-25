@@ -21,7 +21,8 @@ public `VkMeshPipeline` passes to its `Draw`, which is 32 floats as before, with
   taken to be seen from one direction all over the mesh. A parallel view may name such a place too (`MeshLight.HighlightsFrom`), as what draws CAD
   models does.
 - **Normals that are on the side that is seen already** (`MeshLight.IsSideGiven`), for a line of a few pixels along the edge of a surface: it is
-  lit as the surface is, and its own triangles, which face the viewer, have no say in it.
+  lit as the surface is, and its own triangles, which face the viewer, have no say in it. Its corners do not say where on the surface it is, so
+  its highlight is seen from one direction, that to the viewer: in a perspective it is as the surface's in the middle of the view.
 - **What is beyond a picture** (`PictureBeyond`, two more parameters of `VkTexture.CreateTiled`): the picture again, as before, or every other
   time its mirror image, or its edge drawn on, across and down each by itself.
 - The lamps are in the 128 bytes that a draw has for all it says, as before. The colours of the material and of the lamps take ten bits a channel

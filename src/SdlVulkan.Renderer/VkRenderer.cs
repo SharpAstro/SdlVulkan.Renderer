@@ -1050,7 +1050,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         // As mesh.frag has them, one number after the other.
         var packed = MemoryMarshal.Cast<float, uint>(pc[16..]);
         var isPerspective = light.Viewer.W != 0f;
-        var place = isPerspective ? light.Viewer.AsVector3() : light.HighlightsFrom;
+        // Where a normal's side is given its pixels may be in other coordinates, in which a place means nothing.
+        var place = light.IsSideGiven ? null : isPerspective ? light.Viewer.AsVector3() : light.HighlightsFrom;
         var eye = place ?? light.ToViewer;
         packed[0] = Tens(material.Diffuse) | (place is not null ? 1u << 30 : 0u) | (light.IsSideGiven ? 1u << 31 : 0u);
         packed[1] = Tens(material.Specular) | (isPerspective ? 1u << 30 : 0u);
