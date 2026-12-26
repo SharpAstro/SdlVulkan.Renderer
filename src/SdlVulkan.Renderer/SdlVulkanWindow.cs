@@ -173,7 +173,9 @@ public sealed unsafe class SdlVulkanWindow : IDisposable, IActivatableWindow
     /// handler for the event was never called. X11 reads the hint as a window is created, so it cannot wait for the first
     /// field. A value that is already there stands, the host's (<c>SDL_SetHint</c>) or the environment's
     /// (<c>SDL_IME_IMPLEMENTED_UI</c>): an app that pumps SDL's events itself and draws no composition sets "none" before it
-    /// creates its window, and keeps the system's box.
+    /// creates its window, and keeps the system's box. So does an app on <see cref="SdlEventLoop"/> that starts text input and
+    /// handles only <see cref="SdlWindowView.OnTextInput"/> (no <see cref="SdlWindowView.Ui"/>, no
+    /// <see cref="SdlWindowView.OnTextEditing"/>): without one of those three it shows nothing while text is composed.
     /// </remarks>
     internal static void ApplyInitHints(bool clickThroughOnFocus)
     {
@@ -328,11 +330,15 @@ public sealed unsafe class SdlVulkanWindow : IDisposable, IActivatableWindow
     }
 
     /// <summary>
-    /// Has the input method drop what is typed and not yet committed, and close its candidates; text input stays on. For a
-    /// field that is given up while text is composed in it. SDL then sends an empty <c>SDL_EVENT_TEXT_EDITING</c>.
+    /// On Windows, has the input method drop what is typed and not yet committed, and close its candidates; text input stays on.
+    /// For a field that is given up while text is composed in it. SDL then sends an empty <c>SDL_EVENT_TEXT_EDITING</c>.
     /// </summary>
-    /// <remarks>Not needed in a window whose view has its <see cref="SdlWindowView.Ui"/>: the loop calls it when the keyboard
-    /// goes to another field.</remarks>
+    /// <remarks>
+    /// <para><b>SDL ends a composition on Windows only.</b> Elsewhere (Linux, macOS, iOS) this does nothing, and the composition
+    /// goes on in whichever field has the keyboard next.</para>
+    /// <para>Not needed in a window whose view has its <see cref="SdlWindowView.Ui"/>: the loop calls it when the keyboard
+    /// goes to another field.</para>
+    /// </remarks>
     public void ClearComposition() => SDL3.SDL.ClearComposition(Handle);
 
     /// <summary>

@@ -6,7 +6,8 @@ namespace SdlVulkan.Renderer;
 /// <summary>
 /// One window's share of an input method (Pinyin, Kana, Hangul and the like): the composition goes into the field that has the
 /// keyboard, and after each frame the platform is told where to put the input method's own window, the list of candidates, and
-/// that a composition is over when its field has lost the keyboard. No SDL in here: the view asks, and makes the calls.
+/// that a composition is over when its field has lost the keyboard (which SDL acts on only on Windows,
+/// <see cref="SdlVulkanWindow.ClearComposition"/>). No SDL in here: the view asks, and makes the calls.
 /// </summary>
 /// <remarks>
 /// <para>The place is the caret as it was painted (<see cref="WindowUiSettings.CaretRect"/>), in window coordinates. While a
@@ -42,6 +43,12 @@ internal sealed class InputMethodPlacement
         var field = ui?.Focus.Current;
         field?.SetComposition(text, start < 0 ? text.Length : start, length);
         _composing = text.Length > 0 ? field : null;
+        // Over: the next composition begins where the caret is then. A commit and the next composition can arrive with no frame
+        // between them (each Korean syllable), so a frame cannot be left to see that there was none.
+        if (text.Length == 0)
+        {
+            _began = null;
+        }
     }
 
     /// <summary>What to tell the platform after a frame was drawn. <paramref name="pixelDensity"/> is the window's pixels per window coordinate.</summary>
