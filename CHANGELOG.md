@@ -21,11 +21,16 @@ committed (`ni'hao`) shows in the field that has the keyboard, underlined, and i
   where that field's caret was painted, in window coordinates. The place stays where the composition began while it is typed, so the candidates do
   not run along with every letter; they go under the clause that is converted where the input method names one, as the Japanese ones do. A caret the
   input method did not say (-1) is after what is typed.
-- **A composition ends when another field takes the keyboard.** The input method knows nothing of the app's fields, so the next key typed all
-  of it into the new one. `SdlVulkanWindow.ClearComposition` is that call, for an app that needs it itself.
-- `OnTextEditing` and `SetTextInputArea` are as they were. An app that wired them by hand can drop both once `Ui` is set.
+- **On Windows a composition ends when another field takes the keyboard.** The input method knows nothing of the app's fields, so the next key
+  typed all of it into the new one. `SdlVulkanWindow.ClearComposition` is that call, for an app that needs it itself. SDL ends a composition
+  on Windows only: elsewhere the call does nothing, and the composition goes on in the field that has the keyboard now.
+- `OnTextEditing` and `SetTextInputArea` are as they were. **An app that wired them by hand drops both when it takes 9.8**, with `Ui` set:
+  its own `SetTextInputArea` with the moving caret wins over the held place, since the loop says that place once, so the candidates would
+  run along with every letter; and its handler would set the composition again, with SDL's -1 for a caret that was not said.
 - **An app that pumps SDL's events itself** and draws no composition would show nothing while text is composed: it sets the hint to "none"
   before it creates its window, and keeps the system's box. A value that is already there stands, the environment's too.
+- **The same for an app on `SdlEventLoop` that starts text input and handles only `OnTextInput`** (no `Ui`, no `OnTextEditing`): it had the
+  system's box until now and would show nothing while text is composed. It sets `Ui`, or `OnTextEditing`, or the hint to "none".
 
 ## 9.7
 

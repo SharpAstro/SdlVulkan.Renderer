@@ -44,7 +44,8 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     }
 
     /// <summary>After a drawn frame: tells the platform where text is typed now, and to drop a composition whose field no longer
-    /// has the keyboard (<see cref="InputMethodPlacement"/>). SDL is asked for nothing while no field has the keyboard.</summary>
+    /// has the keyboard (<see cref="InputMethodPlacement"/>; SDL drops it on Windows only,
+    /// <see cref="SdlVulkanWindow.ClearComposition"/>). SDL is asked for nothing while no field has the keyboard.</summary>
     internal void TellInputMethod()
     {
         var (place, endComposition) = _inputMethod.AfterFrame(Ui, Ui?.Focus.Current is null ? 1f : window.PixelDensity);

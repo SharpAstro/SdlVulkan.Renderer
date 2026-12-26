@@ -96,6 +96,24 @@ public class InputMethodPlacementTests
     }
 
     [Fact]
+    public void ACompositionThatFollowsACommitWithNoFrameBetweenBeginsAtItsOwnPlace()
+    {
+        FrameWithCaretAt(40);
+        _placement.Edited(_ui, "han", 3, 0);
+        FrameWithCaretAt(58).Place.ShouldBeNull();
+
+        // One message of the input method's carries the result and the next composition (Korean, each syllable): the loop takes
+        // both before it draws.
+        _placement.Edited(_ui, "", 0, 0);
+        _field.InsertText("한");
+        _placement.Edited(_ui, "na", 2, 0);
+
+        FrameWithCaretAt(90).Place.ShouldBe(new Area(90, 100, 2, 20));
+        _placement.Edited(_ui, "nan", 3, 0);
+        FrameWithCaretAt(98).Place.ShouldBeNull();
+    }
+
+    [Fact]
     public void ThePlaceGoesToTheClauseBeingConvertedAndBackWhenThereIsNone()
     {
         FrameWithCaretAt(40);
