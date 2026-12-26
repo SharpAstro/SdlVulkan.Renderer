@@ -605,6 +605,8 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
                     v.Frames.NoteDrawn(v.Renderer.LastFrameWasPartial);
                     // Painted only once the frame was drawn: a failed or dropped frame leaves the phase owed, so the caret frame is retried.
                     if (frameUi is not null) v.PaintedCaretPhase = caretPhase;
+                    // The caret this frame painted is where text is typed: the input method's candidates open beside it.
+                    v.TellInputMethod();
                     // Paced from the frame's START, so the rate is the display's and not the display's
                     // less the time a frame takes; 95 percent of the interval, so a frame that is due
                     // on the vblank is not pushed to the next one by a tick of scheduling jitter.
@@ -1562,14 +1564,14 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
             // TextInput fires only once the user picks a candidate, so a handler for TextInput alone
             // sees nothing at all while the user types.
             case EventType.TextEditing:
-                if (TryView(evt.Edit.WindowID, out var vte) && vte.OnTextEditing is not null)
+                if (TryView(evt.Edit.WindowID, out var vte))
                 {
                     // A null preedit pointer is the normal end-of-composition signal, so it maps to an
                     // empty string rather than being skipped -- the app has to be told the preedit is
                     // gone or it keeps drawing the last one forever.
                     var editing = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(evt.Edit.Text) ?? "";
-                    vte.OnTextEditing(editing, evt.Edit.Start, evt.Edit.Length);
-                    vte.NeedsRedraw = true;
+                    // Into the field that has the keyboard, and to the host's handler if it has one.
+                    vte.TextEdited(editing, evt.Edit.Start, evt.Edit.Length);
                 }
                 break;
 

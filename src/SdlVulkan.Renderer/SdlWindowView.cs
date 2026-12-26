@@ -17,11 +17,46 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// <summary>The settings every widget of this window shares, which the host sets once. When set, the loop owns the
     /// caret blink for this window: it sets <see cref="WindowUiSettings.CaretPhase"/> before each frame and wakes at each
     /// phase change while a text field has the keyboard (and only then), until <see cref="SdlEventLoop.CaretRestsAfter"/>
-    /// has passed since the last event of the system's: the caret then rests, drawn, and owes no more frames. Null (the default) means no caret work.</summary>
+    /// has passed since the last event of the system's: the caret then rests, drawn, and owes no more frames. The loop then
+    /// serves an input method too (Chinese, Japanese, Korean): what is typed and not yet committed shows in the field that has the
+    /// keyboard, and the platform is told where that field's caret is, so the candidates open beside it. The host starts and
+    /// stops text input as the focus changes, and needs no more. Null (the default) means none of this.</summary>
     public WindowUiSettings? Ui { get; set; }
 
     // The caret phase last painted in this window; see CaretBlinkPacing.
     internal long PaintedCaretPhase = CaretBlinkPacing.NeverPainted;
+
+    private readonly InputMethodPlacement _inputMethod = new();
+
+    /// <summary>
+    /// What an input method has typed and not yet committed changed (SDL's <c>TEXT_EDITING</c>): the field with the keyboard
+    /// shows it, then the host's own handler is told, and a frame is owed. A window with neither owes none.
+    /// </summary>
+    internal void TextEdited(string text, int start, int length)
+    {
+        if (Ui is null && OnTextEditing is null)
+        {
+            return;
+        }
+        _inputMethod.Edited(Ui, text, start, length);
+        OnTextEditing?.Invoke(text, start, length);
+        NeedsRedraw = true;
+    }
+
+    /// <summary>After a drawn frame: tells the platform where text is typed now, and to drop a composition whose field no longer
+    /// has the keyboard (<see cref="InputMethodPlacement"/>). SDL is asked for nothing while no field has the keyboard.</summary>
+    internal void TellInputMethod()
+    {
+        var (place, endComposition) = _inputMethod.AfterFrame(Ui, Ui?.Focus.Current is null ? 1f : window.PixelDensity);
+        if (endComposition)
+        {
+            window.ClearComposition();
+        }
+        if (place is { } at)
+        {
+            window.SetTextInputArea(at.X, at.Y, at.Width, at.Height, 0);
+        }
+    }
 
     /// <summary>Background clear color used for this window's <see cref="VkRenderer.BeginFrame"/>.</summary>
     public RGBAColor32 BackgroundColor { get; set; } = new(0x1a, 0x1a, 0x2e, 0xff);
@@ -459,6 +494,8 @@ public sealed class SdlWindowView(SdlVulkanWindow window, VkRenderer renderer)
     /// caret position within it in characters, and how many characters the next keystroke replaces.
     /// </summary>
     /// <remarks>
+    /// <para><b>A window with its <see cref="Ui"/> set needs no handler</b>: the field that has the keyboard has the
+    /// composition already when this is called, and the area is the loop's to say.</para>
     /// <b>An app that handles only <see cref="OnTextInput"/> cannot accept CJK input at all</b>, which is
     /// the bug this exists to close: with an IME every keystroke before the commit arrives here and
     /// nowhere else, so a field that ignores it shows nothing while the user types. An empty text ends

@@ -7,6 +7,26 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.8
+
+**Chinese, Japanese and Korean are typed in the field, not in a box at the window's corner.** What an input method has typed and not yet
+committed (`ni'hao`) shows in the field that has the keyboard, underlined, and its candidates open under it. An app that gives the view its
+`Ui` needs nothing else: neither a handler nor a call.
+
+- **SDL is told that the app draws the composition** (`SDL_HINT_IME_IMPLEMENTED_UI` = "composition", before `SDL_Init`). By its default the
+  platform draws it, and on Windows SDL then sends no `SDL_EVENT_TEXT_EDITING` at all. So `OnTextEditing`, which came with 7.20, was never
+  called there, and the composition stood in a box of the system's: at the window's top left, or at the caret in an app that called
+  `SetTextInputArea`. The candidates stay the platform's own window.
+- **The loop does the rest for a view with its `Ui`**: the composition goes into the focused field, and after each frame the platform is told
+  where that field's caret was painted, in window coordinates. The place stays where the composition began while it is typed, so the candidates do
+  not run along with every letter; they go under the clause that is converted where the input method names one, as the Japanese ones do. A caret the
+  input method did not say (-1) is after what is typed.
+- **A composition ends when another field takes the keyboard.** The input method knows nothing of the app's fields, so the next key typed all
+  of it into the new one. `SdlVulkanWindow.ClearComposition` is that call, for an app that needs it itself.
+- `OnTextEditing` and `SetTextInputArea` are as they were. An app that wired them by hand can drop both once `Ui` is set.
+- **An app that pumps SDL's events itself** and draws no composition would show nothing while text is composed: it sets the hint to "none"
+  before it creates its window, and keeps the system's box. A value that is already there stands, the environment's too.
+
 ## 9.7
 
 **A mesh coloured by corner may let what is behind it through, a mesh may mirror a picture of its surroundings, and a picture on a surface that runs away
