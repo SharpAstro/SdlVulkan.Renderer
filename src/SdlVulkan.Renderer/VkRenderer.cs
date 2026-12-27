@@ -461,7 +461,9 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     /// until then, which has <see cref="SdlEventLoop"/> draw again.
     /// <para>On for a window. Off for an off-screen target, where a picture is often taken of a single frame: what was
     /// measured before the frame began is in it. A host that draws its window once and looks no further turns it off;
-    /// one that draws off screen until nothing is dirty may turn it on.</para>
+    /// one that draws off screen until nothing is dirty may turn it on. A window's host that keeps a picture with text
+    /// in it, such as a cached layer or a thumbnail, draws that again too until <see cref="FontAtlasDirty"/> is false,
+    /// or the picture keeps a gap.</para>
     /// <para>An emoji is made at once in either case (it is in the other atlas), and the <c>PreWarm</c> methods and the
     /// glyph batches do what they did.</para>
     /// </summary>
