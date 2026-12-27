@@ -7,6 +7,21 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.9
+
+**A window does not stand still while text with new characters comes in** (#256). `MeasureText` and `DrawText` made the glyph of every character they
+met for the first time before they went on, 8 ms for a Chinese one. On an ARM laptop the frame in which pilot's chat page got an answer with 42 of
+them took 370 ms, and 1 s with 100. Now the longest frame is 6 ms, and 12.
+
+- **Text is laid out at once, by sizes read off the outlines of its glyphs**, the same to the bit as the glyphs' own. The pixels are made on other
+  threads, and a new character shows a frame or a few later, in its place, so nothing moves when it comes.
+- **`VkRenderer.RasterizeGlyphsInBackground`** says which way it goes. It is on for a window and off for an off-screen target, where a picture is often
+  taken of a single frame: what was measured before that frame began is in it, as before.
+- **A host with a loop of its own draws again while `FontAtlasDirty` is true**, as it had to before, or a new character does not show. `SdlEventLoop`
+  does that. A host that draws its window once and looks no further turns the property off.
+- An emoji is made at once in either case, and the `PreWarm` methods and the glyph batches do what they did.
+- Takes DIR.Lib 14.13.
+
 ## 9.8
 
 **Chinese, Japanese and Korean are typed in the field, not in a box at the window's corner.** What an input method has typed and not yet
