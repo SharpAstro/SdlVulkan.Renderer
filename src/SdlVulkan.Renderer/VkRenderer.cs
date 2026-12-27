@@ -185,6 +185,9 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     // over List<ShapedGlyph> uses the struct enumerator (no alloc). Not reentrant: DrawText fully
     // consumes it per line before reshaping, and never calls MeasureText mid-iteration.
     private readonly List<ShapedGlyph> _shapedLine = new();
+    // How far each glyph of _shapedLine moves the pen, scaled: DrawText measures the line, then draws it by the same
+    // numbers, so a glyph whose pixels are still to come keeps its place. Reused like the line.
+    private readonly List<float> _lineAdvances = new();
 
     // MeasureText's results, by font and size and then by text. A measurement runs the whole shaper
     // (GSUB, GPOS, bidi itemization) and resolves every glyph, and UI chrome measures the same strings on
@@ -226,6 +229,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
         _atlasDiskCache = sdfDiskCache;
         _atlasSdfInitialDim = sdfInitialAtlasDim;
         _atlasLargeTier = sdfLargeTier;
+        RasterizeGlyphsInBackground = !ctx.IsOffscreen;
         _fontAtlas = new VkFontAtlas(ctx, rasterizer);
         _sdfFontAtlas = sdfInitialAtlasDim > 0
             ? new VkSdfFontAtlas(ctx, _fontAtlas.Rasterizer, sdfDiskCache, sdfInitialAtlasDim, sdfInitialAtlasDim)
@@ -426,15 +430,42 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
     // the source codepoint exactly as the pre-seam loop did, keeping that path byte-identical.
     // Callers guarantee the relevant atlas is non-null (checked at DrawText/MeasureText entry, and
     // the bitmap helper is only reached inside an `_fontAtlas is not null` colour-glyph branch).
-    private SdfFontAtlas.GlyphInfo ResolveSdfGlyph(in ShapedGlyph sg, string fontFamily, float fontSize, bool skipUnflushed = false)
+    private SdfFontAtlas.GlyphInfo ResolveSdfGlyph(in ShapedGlyph sg, string fontFamily, float fontSize, bool skipUnflushed = false,
+        bool rasterizeOnMiss = true)
         => sg.Glyph is { } id
-            ? _sdfFontAtlas!.GetGlyphByGid(fontFamily, id.Gid, id.Type1Name, skipUnflushed)
-            : _sdfFontAtlas!.GetGlyph(fontFamily, fontSize, sg.Source, skipUnflushed: skipUnflushed);
+            ? _sdfFontAtlas!.GetGlyphByGid(fontFamily, id.Gid, id.Type1Name, skipUnflushed, rasterizeOnMiss)
+            : _sdfFontAtlas!.GetGlyph(fontFamily, fontSize, sg.Source, skipUnflushed: skipUnflushed, rasterizeOnMiss: rasterizeOnMiss);
+
+    // The size and advance of the glyph ResolveSdfGlyph draws, for layout. The same numbers on both paths, to the bit:
+    // the one reads them off the outline and leaves the pixels to the background, the other makes the glyph first.
+    private MtsdfGlyphMetrics MeasureSdfGlyph(VkSdfFontAtlas atlas, in ShapedGlyph sg, string fontFamily, float fontSize)
+    {
+        if (RasterizeGlyphsInBackground)
+            return sg.Glyph is { } id
+                ? atlas.MeasureGlyphByGid(fontFamily, id.Gid, id.Type1Name)
+                : atlas.MeasureGlyph(fontFamily, sg.Source);
+        var glyph = ResolveSdfGlyph(sg, fontFamily, fontSize);
+        return new MtsdfGlyphMetrics(glyph.Width, glyph.Height, glyph.BearingX, glyph.BearingY, glyph.AdvanceX, glyph.Spread);
+    }
 
     private VkFontAtlas.GlyphInfo ResolveBitmapGlyph(in ShapedGlyph sg, string fontFamily, float fontSize, bool skipUnflushed = false)
         => sg.Glyph is { } id
             ? _fontAtlas!.GetGlyphByGid(fontFamily, fontSize, id.Gid, id.Type1Name, skipUnflushed)
             : _fontAtlas!.GetGlyph(fontFamily, fontSize, sg.Source, skipUnflushed: skipUnflushed);
+
+    /// <summary>
+    /// Whether the pixels of a character that <see cref="MeasureText"/> or <see cref="DrawText"/> meets for the first
+    /// time are made on other threads. They take some milliseconds each, so a window that waited for them stood still
+    /// for a third of a second at an answer in Chinese. Text is laid out at once either way, by the same numbers. With
+    /// this on, a new character shows a frame or a few later, in its place, and <see cref="FontAtlasDirty"/> is true
+    /// until then, which has <see cref="SdlEventLoop"/> draw again.
+    /// <para>On for a window. Off for an off-screen target, where a picture is often taken of a single frame: what was
+    /// measured before the frame began is in it. A host that draws its window once and looks no further turns it off;
+    /// one that draws off screen until nothing is dirty may turn it on.</para>
+    /// <para>An emoji is made at once in either case (it is in the other atlas), and the <c>PreWarm</c> methods and the
+    /// glyph batches do what they did.</para>
+    /// </summary>
+    public bool RasterizeGlyphsInBackground { get; set; }
 
     /// <summary>
     /// Measures the size of the given text in pixels at the specified font size.
@@ -502,7 +533,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
             }
             else
             {
-                var glyph = ResolveSdfGlyph(sg, fontFamily, fontSize);
+                var glyph = MeasureSdfGlyph(_sdfFontAtlas, sg, fontFamily, fontSize);
                 advance = glyph.AdvanceX * glyphScale;
                 bearingY = glyph.BearingY * glyphScale;
                 height = glyph.Height * glyphScale;
@@ -4000,6 +4031,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
             var maxAscent = 0f;
             var maxDescent = 0f;
             var first = true;
+            _lineAdvances.Clear();
             foreach (ref readonly var sg in CollectionsMarshal.AsSpan(_shapedLine))
             {
                 var mc = sg.Source;
@@ -4021,7 +4053,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                 }
                 else
                 {
-                    var g = ResolveSdfGlyph(sg, fontFamily, fontSize);
+                    var g = MeasureSdfGlyph(_sdfFontAtlas, sg, fontFamily, fontSize);
                     scaledBearingX = g.BearingX * glyphScale;
                     scaledBearingY = g.BearingY * glyphScale;
                     scaledWidth = g.Width * glyphScale;
@@ -4033,6 +4065,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                 if (scaledBearingY > maxAscent) maxAscent = scaledBearingY;
                 var descent = scaledHeight - scaledBearingY;
                 if (descent > maxDescent) maxDescent = descent;
+                _lineAdvances.Add(scaledAdvance);
                 advanceSum += scaledAdvance + sg.XAdvanceAdjust;
             }
             var visualWidth = first ? advanceSum : lastRightEdge - firstBearingX;
@@ -4054,9 +4087,11 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                 : (maxAscent, maxDescent);
             var baseline = penY + DIR.Lib.TextBaseline.WithinLine(lineHeight, baseAscent, baseDescent);
 
+            var drawn = 0;
             foreach (ref readonly var sg in CollectionsMarshal.AsSpan(_shapedLine))
             {
                 var ch = sg.Source;
+                var glyphAdvance = _lineAdvances[drawn++];
                 // Color glyphs (emoji, symbols) can't render through the single-channel
                 // SDF atlas. Fall back to the RGBA bitmap atlas + TexturedPipeline.
                 var isColorGlyph = ch.Value >= 0x1F000 // Supplementary symbols & emoji
@@ -4081,7 +4116,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                         var bgy0 = baseline - bitmapGlyph.BearingY * bScale - sg.YOffset;
                         AddBatchedGlyph(in bitmapGlyph, fontSize, bgx0, bgy0);
                     }
-                    penX += bitmapGlyph.AdvanceX * bScale + sg.XAdvanceAdjust;
+                    penX += glyphAdvance + sg.XAdvanceAdjust;
                     continue;
                 }
 
@@ -4093,7 +4128,8 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                     inSdfBatch = true;
                 }
 
-                var glyph = ResolveSdfGlyph(sg, fontFamily, fontSize, skipUnflushed: true);
+                var glyph = ResolveSdfGlyph(sg, fontFamily, fontSize, skipUnflushed: true,
+                    rasterizeOnMiss: !RasterizeGlyphsInBackground);
                 if (glyph.Width > 0)
                 {
                     // gx0/gy0 is the TEXTURE quad top-left (BearingX/Y already include the
@@ -4104,7 +4140,7 @@ public sealed unsafe class VkRenderer : Renderer<VulkanContext>
                     var inkY = baseline - glyph.BearingY * glyphScale + pad - sg.YOffset;
                     AddBatchedSdfGlyph(in glyph, inkX, inkY);
                 }
-                penX += glyph.AdvanceX * glyphScale + sg.XAdvanceAdjust;
+                penX += glyphAdvance + sg.XAdvanceAdjust;
             }
         }
 

@@ -30,7 +30,7 @@ tools have their own pages: [SharpAstro.SdlVulkan.Inspector](https://www.nuget.o
 Per frame:
 1. `BeginFrame()` / `BeginOffscreenFrame()` — handles deferred eviction, runs `OnPreFlush` (pre-warm callback), calls `Flush(cmd)` on both atlases, runs `OnPreRenderPass` (texture uploads), then `BeginRenderPass`.
 2. `Flush(cmd)` — uploads dirty staging region to GPU via `vkCmdCopyBufferToImage`.
-3. `DrawText(...)` → `GetGlyph(...)` — cache hit returns UV coords; miss rasterizes into staging.
+3. `DrawText(...)` → `GetGlyph(...)` — cache hit returns UV coords; miss rasterizes into staging. On a window a glyph that misses is made on another thread instead (`VkRenderer.RasterizeGlyphsInBackground`): `MeasureText` and `DrawText` lay the text out at once, by sizes read off the outlines, and the glyph shows a frame or a few later, in its place. Draw again while `FontAtlasDirty` is true. Off-screen the property is off, so what was measured before a frame is in it.
 4. `GetGlyph(..., skipUnflushed: true)` — in draw loops, returns zero-width for glyphs not yet uploaded. Pair with `PreWarmGlyph` in `OnPreFlush` if drawing a glyph that wasn't shown last frame (first-frame glyph flicker). For SDF text, `PreWarmSdfGlyph` is the equivalent; `PreWarmSdfGlyphBatch` warms many glyphs in one call with parallel rasterization — preferred when a page introduces tens-to-hundreds of unique glyphs.
 
 **Thread safety**: `vkDeviceWaitIdle()` before reusing the shared upload buffer (prevents race with `MaxFramesInFlight = 2`).

@@ -98,6 +98,12 @@ internal sealed unsafe class VkSdfFontAtlas : IDisposable, ISdfAtlasBackend
         bool skipUnflushed = false, bool rasterizeOnMiss = true)
         => _core.GetGlyphByGid(fontPath, gid, type1Name, skipUnflushed, rasterizeOnMiss);
 
+    public MtsdfGlyphMetrics MeasureGlyph(string fontPath, Rune character)
+        => _core.MeasureGlyph(fontPath, character);
+
+    public MtsdfGlyphMetrics MeasureGlyphByGid(string fontPath, uint gid, string? type1Name = null)
+        => _core.MeasureGlyphByGid(fontPath, gid, type1Name);
+
     public void PreRasterizeBatch(IReadOnlyList<(string Font, Rune Character, int CharCode, GlyphMapHint Hint)> keys)
         => _core.PreRasterizeBatch(keys);
 
