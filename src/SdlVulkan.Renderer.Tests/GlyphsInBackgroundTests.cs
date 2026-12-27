@@ -81,11 +81,14 @@ public sealed class GlyphsInBackgroundTests(OffscreenGpuFixture gpu)
         Measured(inBackground: true).ShouldBe(Measured(inBackground: false));
     }
 
-    [Fact]
-    public void MeasuringMakesNoGlyph()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MeasuringMakesNoGlyph(bool shaped)
     {
         var ctx = Offscreen();
         using var renderer = new VkRenderer(ctx, Width, Height) { RasterizeGlyphsInBackground = true };
+        if (shaped) renderer.TextShaper = new ByIdShaper();
 
         renderer.MeasureText("Ag", FontPath, Size).Width.ShouldBeGreaterThan(0f);
 
@@ -95,11 +98,14 @@ public sealed class GlyphsInBackgroundTests(OffscreenGpuFixture gpu)
 
     /// <summary>What the background has finished enters the atlas when a frame begins, so a glyph that is there after the
     /// first draw was made by the draw itself.</summary>
-    [Fact]
-    public void DrawingMakesNoGlyph()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DrawingMakesNoGlyph(bool shaped)
     {
         var ctx = Offscreen();
         using var renderer = new VkRenderer(ctx, Width, Height) { RasterizeGlyphsInBackground = true };
+        if (shaped) renderer.TextShaper = new ByIdShaper();
 
         Draw(renderer, ctx, "Ag");
 
