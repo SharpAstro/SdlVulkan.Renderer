@@ -15,6 +15,8 @@ this file disagrees with. Bump it there and add the entry here, in the same comm
   (70 MB for an A4 page at 300 dpi) and makes one now.
 - An offscreen picture, a thumbnail capture and the inspector's screenshot are copied out of the card's shared memory whole, and turned from BGRA to
   RGBA 16 bytes at a time. The last two read that memory a byte at a time, on the render thread.
+- **All three buffers lie in memory that the processor reads through its cache**, where the device has such. On a desktop card they did not, and reading
+  was most of the time: with it such a page takes 14 to 19 ms on a GTX 1070, 217 without and 228 before.
 - On an ARM laptop such a page takes 8 ms instead of 20, and the frame that takes over a thumbnail of 1024 x 1024 begins in 1.2 ms instead of 4.2.
 
 ## 9.9

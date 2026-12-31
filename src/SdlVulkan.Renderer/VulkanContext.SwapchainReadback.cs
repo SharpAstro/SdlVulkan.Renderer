@@ -209,8 +209,7 @@ public sealed unsafe partial class VulkanContext
         VkMemoryAllocateInfo allocInfo = new()
         {
             allocationSize = memReqs.size,
-            memoryTypeIndex = FindMemoryType(memReqs.memoryTypeBits,
-                VkMemoryPropertyFlags.HostVisible | VkMemoryPropertyFlags.HostCoherent)
+            memoryTypeIndex = _dev.FindReadbackMemoryType(memReqs.memoryTypeBits)
         };
         DeviceApi.vkAllocateMemory(&allocInfo, null, out _presentCaptureMemory).CheckResult();
         DeviceApi.vkBindBufferMemory(_presentCaptureBuffer, _presentCaptureMemory, 0);
