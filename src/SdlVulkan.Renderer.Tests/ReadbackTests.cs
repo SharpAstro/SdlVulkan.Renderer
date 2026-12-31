@@ -25,14 +25,27 @@ public sealed class ReadbackTests(OffscreenGpuFixture gpu)
     {
         var bgra = new byte[pixels * 4];
         for (var i = 0; i < bgra.Length; i++) bgra[i] = (byte)(i * 7 + 1);
+        // Four bytes that are not alike behind it, for two that are could change places and nobody would know.
         var rgba = new byte[bgra.Length + 4];
+        Beyond.CopyTo(rgba, bgra.Length);
 
         PixelOrder.CopySwapped(bgra, rgba);
 
         for (var i = 0; i < bgra.Length; i += 4)
             (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]).ShouldBe((bgra[i + 2], bgra[i + 1], bgra[i], bgra[i + 3]));
-        // What is beyond the picture is not touched.
-        rgba.AsSpan(bgra.Length).ToArray().ShouldAllBe(b => b == 0);
+        rgba.AsSpan(bgra.Length).ToArray().ShouldBe(Beyond);
+    }
+
+    private static readonly byte[] Beyond = [11, 22, 33, 44];
+
+    [Fact]
+    public void RedAndBlueChangePlacesWhereTheyAre()
+    {
+        byte[] picture = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
+
+        PixelOrder.SwapRedAndBlue(picture.AsSpan(0, 20));
+
+        picture.ShouldBe([3, 2, 1, 4, 7, 6, 5, 8, 11, 10, 9, 12, 15, 14, 13, 16, 19, 18, 17, 20, 21, 22, 23, 24]);
     }
 
     [Fact]
@@ -47,8 +60,8 @@ public sealed class ReadbackTests(OffscreenGpuFixture gpu)
         const uint w = 67, h = 33;
         ctx.ResizeOffscreen(w, h);
         using var renderer = new VkRenderer(ctx, w, h);
-        var kept = new byte[w * h * 4 + 8];
-        kept.AsSpan().Fill(0xAB);
+        var kept = new byte[w * h * 4 + Beyond.Length];
+        Beyond.CopyTo(kept, kept.Length - Beyond.Length);
 
         foreach (var ground in (ReadOnlySpan<RGBAColor32>)[new RGBAColor32(200, 40, 20, 255), new RGBAColor32(10, 60, 250, 255)])
         {
@@ -65,7 +78,7 @@ public sealed class ReadbackTests(OffscreenGpuFixture gpu)
 
             ctx.ReadbackOffscreenRgba(kept);
             kept.AsSpan(0, picture.Length).SequenceEqual(picture).ShouldBeTrue();
-            kept.AsSpan(picture.Length).ToArray().ShouldAllBe(b => b == 0xAB);
+            kept.AsSpan(picture.Length).ToArray().ShouldBe(Beyond);
         }
 
         Should.Throw<ArgumentException>(() => ctx.ReadbackOffscreenRgba(kept.AsSpan(0, (int)(w * h * 4) - 1)));

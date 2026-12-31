@@ -1115,7 +1115,7 @@ public sealed unsafe partial class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// The memory type for a buffer the CPU reads back every frame: host-visible and coherent, and cached where the
+    /// The memory type for a buffer the CPU reads back: host-visible and coherent, and cached where the
     /// device offers that. Without <c>HOST_CACHED</c> a discrete GPU's host-visible memory is typically
     /// write-combined, which the CPU writes fast and reads slowly.
     /// </summary>
