@@ -7,6 +7,16 @@ build job reads that property back rather than restating it, so a package can ne
 this file disagrees with. Bump it there and add the entry here, in the same commit.
 
 
+## 9.10
+
+**A picture is read back into memory that the caller keeps.** Additive.
+
+- **`VulkanContext.ReadbackOffscreenRgba(Span<byte>)`** makes no array. The one that returns an array made two of the picture's size for each picture
+  (70 MB for an A4 page at 300 dpi) and makes one now.
+- An offscreen picture, a thumbnail capture and the inspector's screenshot are copied out of the card's shared memory whole, and turned from BGRA to
+  RGBA 16 bytes at a time. The last two read that memory a byte at a time, on the render thread.
+- On an ARM laptop such a page takes 8 ms instead of 20, and the frame that takes over a thumbnail of 1024 x 1024 begins in 1.2 ms instead of 4.2.
+
 ## 9.9
 
 **A window does not stand still while text with new characters comes in** (#256). `MeasureText` and `DrawText` made the glyph of every character they

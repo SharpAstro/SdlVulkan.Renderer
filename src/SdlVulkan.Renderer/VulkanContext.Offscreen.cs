@@ -56,7 +56,7 @@ public sealed unsafe partial class VulkanContext
     /// <param name="hdr">Render through the HDR path (VulkanContext.Hdr.cs): the frame is drawn as ever into the
     /// B8G8R8A8 target, which is then the SDR layer, and one composite pass writes an R16G16B16A16_SFLOAT scRGB target,
     /// read by <see cref="ReadbackOffscreenScRgb"/>. Always offered here (there is no surface to refuse it), which is what
-    /// lets the HDR path be tested headless. <see cref="ReadbackOffscreenRgba"/> still reads the SDR layer.</param>
+    /// lets the HDR path be tested headless. <see cref="ReadbackOffscreenRgba()"/> still reads the SDR layer.</param>
     public static VulkanContext CreateOffscreen(VkInstance instance, uint width, uint height,
         uint vertexBufferSize = 4 * 1024 * 1024, VkSampleCountFlags msaaSamples = VkSampleCountFlags.Count1,
         bool meshDepth = false, bool hdr = false)
@@ -431,26 +431,33 @@ public sealed unsafe partial class VulkanContext
     {
         if (!_isOffscreen) throw new InvalidOperationException("ReadbackOffscreenRgba requires CreateOffscreen");
 
-        var pixelCount = (int)(_offscreenWidth * _offscreenHeight);
-        // B8G8R8A8 -> convert to R8G8B8A8 for caller convenience.
-        var src = ReadbackImageBytes(_offscreenImage, 4);
-        var result = new byte[pixelCount * 4];
-        for (var i = 0; i < pixelCount; i++)
-        {
-            result[i * 4 + 0] = src[i * 4 + 2]; // R <- B
-            result[i * 4 + 1] = src[i * 4 + 1]; // G
-            result[i * 4 + 2] = src[i * 4 + 0]; // B <- R
-            result[i * 4 + 3] = src[i * 4 + 3]; // A
-        }
+        var result = GC.AllocateUninitializedArray<byte>(OffscreenByteCount(4));
+        ReadbackOffscreenRgba(result);
         return result;
     }
 
-    // The raw bytes of the offscreen-sized image, in the image's own format and row order, which the caller decodes.
-    // The image is in ColorAttachmentOptimal (where the offscreen passes leave it) and goes back there.
-    private byte[] ReadbackImageBytes(VkImage image, int bytesPerPixel)
+    /// <summary>
+    /// The same into memory of the caller's, <c>width * height * 4</c> bytes of it, and no array is made. For a host that reads back one picture after
+    /// another: at 300 dpi an A4 page is 35 MB.
+    /// </summary>
+    public void ReadbackOffscreenRgba(Span<byte> rgba)
     {
-        var pixelCount = (int)(_offscreenWidth * _offscreenHeight);
-        var size = (ulong)(pixelCount * bytesPerPixel);
+        if (!_isOffscreen) throw new InvalidOperationException("ReadbackOffscreenRgba requires CreateOffscreen");
+
+        var size = OffscreenByteCount(4);
+        if (rgba.Length < size) throw new ArgumentException($"A picture of {_offscreenWidth} x {_offscreenHeight} needs {size} bytes, not {rgba.Length}", nameof(rgba));
+        ReadbackImageBytes(_offscreenImage, rgba[..size]);
+        // B8G8R8A8 -> convert to R8G8B8A8 for caller convenience.
+        PixelOrder.SwapRedAndBlue(rgba[..size]);
+    }
+
+    private int OffscreenByteCount(int bytesPerPixel) => checked((int)(_offscreenWidth * _offscreenHeight * (uint)bytesPerPixel));
+
+    // The raw bytes of the offscreen-sized image, in the image's own format and row order, which the caller decodes: as many as there is room for.
+    // The image is in ColorAttachmentOptimal (where the offscreen passes leave it) and goes back there.
+    private void ReadbackImageBytes(VkImage image, Span<byte> into)
+    {
+        var size = (ulong)into.Length;
 
         // Host-visible staging buffer to receive the image copy.
         VkBufferCreateInfo bufCI = new()
@@ -519,12 +526,11 @@ public sealed unsafe partial class VulkanContext
         // Map and copy out.
         void* mapped;
         DeviceApi.vkMapMemory(stagingMemory, 0, size, 0, &mapped);
-        var result = new Span<byte>(mapped, pixelCount * bytesPerPixel).ToArray();
+        new ReadOnlySpan<byte>(mapped, into.Length).CopyTo(into);
         DeviceApi.vkUnmapMemory(stagingMemory);
 
         DeviceApi.vkDestroyBuffer(stagingBuffer);
         DeviceApi.vkFreeMemory(stagingMemory);
-        return result;
     }
 
     private void TransitionImageLayout(VkCommandBuffer cmd, VkImage image,

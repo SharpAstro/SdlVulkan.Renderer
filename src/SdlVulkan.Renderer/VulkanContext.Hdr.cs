@@ -396,13 +396,14 @@ public sealed unsafe partial class VulkanContext
     /// <summary>
     /// Copies the HDR offscreen target (what the composite wrote: <see cref="OffscreenHdrFormat"/>) into a new array of
     /// scRGB floats, R, G, B, A per pixel, top to bottom, 1.0 = 80 cd/m² as presented. Needs a context made by
-    /// <see cref="CreateOffscreen"/> with <c>hdr: true</c>. Blocks like <see cref="ReadbackOffscreenRgba"/>, which on
+    /// <see cref="CreateOffscreen"/> with <c>hdr: true</c>. Blocks like <see cref="ReadbackOffscreenRgba()"/>, which on
     /// such a context reads the SDR layer instead (the frame as every ordinary pipeline drew it).
     /// </summary>
     public float[] ReadbackOffscreenScRgb()
     {
         if (!_isOffscreen || !_hdrActive) throw new InvalidOperationException("ReadbackOffscreenScRgb requires CreateOffscreen with hdr: true");
-        var raw = ReadbackImageBytes(_hdrOffscreenImage, 8);
+        var raw = new byte[OffscreenByteCount(8)];
+        ReadbackImageBytes(_hdrOffscreenImage, raw);
         var count = raw.Length / 2;
         var result = new float[count];
         for (var i = 0; i < count; i++)

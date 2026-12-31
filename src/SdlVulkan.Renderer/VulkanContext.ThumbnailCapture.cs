@@ -314,14 +314,7 @@ public sealed unsafe partial class VulkanContext
         void* mapped;
         DeviceApi.vkMapMemory(_thumbReadbackMemory, 0, size, 0, &mapped);
         var rgba = new byte[pixelCount * 4];
-        var src = new Span<byte>(mapped, pixelCount * 4);
-        for (var i = 0; i < pixelCount; i++)
-        {
-            rgba[i * 4 + 0] = src[i * 4 + 2]; // R ← B
-            rgba[i * 4 + 1] = src[i * 4 + 1]; // G
-            rgba[i * 4 + 2] = src[i * 4 + 0]; // B ← R
-            rgba[i * 4 + 3] = src[i * 4 + 3]; // A
-        }
+        PixelOrder.CopySwapped(new ReadOnlySpan<byte>(mapped, rgba.Length), rgba);
         DeviceApi.vkUnmapMemory(_thumbReadbackMemory);
 
         _thumbReadyRgba = rgba;

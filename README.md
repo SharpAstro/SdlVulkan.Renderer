@@ -179,6 +179,7 @@ renderer.EndOffscreenFrame();
 ctx.WaitOffscreenFrameComplete();
 
 byte[] rgba = ctx.ReadbackOffscreenRgba(); // top-down, 4 bytes per pixel
+// One picture after another: ctx.ReadbackOffscreenRgba(rgba) reads into an array that you keep.
 // Pipe rgba into PNG encoder / image library of choice.
 ```
 
