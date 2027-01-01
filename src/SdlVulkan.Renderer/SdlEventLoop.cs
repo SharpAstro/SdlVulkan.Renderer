@@ -373,6 +373,7 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     Action? IShutdownDrainLoop.OnRender { get => OnRender; set => OnRender = value; }
     Func<bool>? IShutdownDrainLoop.CheckNeedsRedraw { get => CheckNeedsRedraw; set => CheckNeedsRedraw = value; }
     Func<bool>? IShutdownDrainLoop.OnQuit { get => OnQuit; set => OnQuit = value; }
+    TimeSpan IShutdownDrainLoop.IdleCheckInterval { set => IdleCheckInterval = value; }
 
     /// <summary>
     /// Optional diagnostic sink. Android apps have no console (Console.Error is not routed to logcat),

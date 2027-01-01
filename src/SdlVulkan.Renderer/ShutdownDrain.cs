@@ -11,6 +11,7 @@ internal interface IShutdownDrainLoop
     Action? OnRender { get; set; }
     Func<bool>? CheckNeedsRedraw { get; set; }
     Func<bool>? OnQuit { get; set; }
+    TimeSpan IdleCheckInterval { set; }
     void Run(CancellationToken ct);
     void Stop();
 }
@@ -49,8 +50,8 @@ public static class ShutdownDrain
     /// Pumps <paramref name="loop"/> until <paramref name="drain"/> completes or the timeout
     /// elapses. Must be called on the loop's own thread, immediately after <c>Run</c> returns and
     /// before any window or renderer is disposed. It replaces the loop's <c>OnRender</c>,
-    /// <c>CheckNeedsRedraw</c> and <c>OnQuit</c> callbacks and does not restore them: the loop is
-    /// done after this, so do not run it again with the host's callbacks expected.
+    /// <c>CheckNeedsRedraw</c> and <c>OnQuit</c> callbacks and its <c>IdleCheckInterval</c> and does not
+    /// restore them: the loop is done after this, so do not run it again with the host's expected.
     /// </summary>
     /// <param name="loop">The event loop that has just stopped.</param>
     /// <param name="drain">The shutdown task to wait for.</param>
@@ -79,6 +80,8 @@ public static class ShutdownDrain
         // Nothing of the app's own state is safe to draw from here: the shutdown is disposing the
         // documents and sources the render callback reads. Paint the background only.
         loop.OnRender = null;
+        // The host's last check may have allowed the loop to leave it unasked for up to a second, and the end of the drain is looked for in the check below.
+        loop.IdleCheckInterval = TimeSpan.Zero;
         loop.CheckNeedsRedraw = () =>
         {
             // Polled about once a refresh (RedrawCheckPacing), on this thread, so the loop stops itself rather than
