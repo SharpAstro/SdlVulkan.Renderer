@@ -1,3 +1,4 @@
+using System;
 using Shouldly;
 using Xunit;
 
@@ -120,6 +121,19 @@ public sealed class RedrawCheckPacingTests
     [InlineData(5000, 1000)]
     public void TheIdleWaitRunsUntilTheNextCheckFallsDue(int msUntilCheck, int waitMs)
         => RedrawCheckPacing.IdleWaitMilliseconds(Ms(msUntilCheck), TicksPerSecond).ShouldBe(waitMs);
+
+    // A stored 0 is due minus the whole timestamp ago. Linux and macOS count nanoseconds, so after 107 days awake that
+    // times 1000 no longer fits a long: it must still read as due, not wrap round to the longest wait.
+    [Theory]
+    [InlineData(106)]
+    [InlineData(107)]
+    [InlineData(200)]
+    public void ACheckLongOverdueWaitsTheBaseInterval(int daysAwake)
+    {
+        const long NanosecondsPerSecond = 1_000_000_000;
+        var timestamp = (long)TimeSpan.FromDays(daysAwake).TotalSeconds * NanosecondsPerSecond;
+        RedrawCheckPacing.IdleWaitMilliseconds(0 - timestamp, NanosecondsPerSecond).ShouldBe(16);
+    }
 
     // Four asks a second where there were sixty, for a host that says a quarter of a second.
     [Fact]
