@@ -22,6 +22,7 @@ public class ShutdownDrainTests
         public Action? OnRender { get; set; } = () => { };
         public Func<bool>? CheckNeedsRedraw { get; set; }
         public Func<bool>? OnQuit { get; set; }
+        public TimeSpan IdleCheckInterval { get; set; }
         public int Runs { get; private set; }
         public int Iterations { get; private set; }
         public int Stops { get; private set; }
@@ -80,6 +81,22 @@ public class ShutdownDrainTests
 
         loop.Stops.ShouldBe(1);
         loop.Iterations.ShouldBe(3);
+    }
+
+    /// <summary>
+    /// A host in whose window nothing moves lets the loop leave its check unasked for a while. The end of the drain is looked for in that check, so with the host's last interval
+    /// left standing the window closed up to a second after its work was done.
+    /// </summary>
+    [Fact]
+    public void TheDrainIsLookedForAtTheDisplaysPaceWhateverTheHostAllowedLast()
+    {
+        var tcs = new TaskCompletionSource();
+        var during = new List<TimeSpan>();
+        var loop = new ScriptedLoop(l => { during.Add(l.IdleCheckInterval); tcs.SetResult(); }) { IdleCheckInterval = TimeSpan.FromSeconds(1) };
+
+        ShutdownDrain.PumpUntilComplete(loop, tcs.Task, new FakeTimeProvider(), null, null).ShouldBeTrue();
+
+        during.ShouldBe([TimeSpan.Zero]);
     }
 
     [Fact]
