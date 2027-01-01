@@ -90,5 +90,9 @@ internal static class RedrawCheckPacing
     /// </summary>
     /// <param name="ticksUntilCheck">Ticks until the earliest check falls due; zero or less when one already is.</param>
     internal static int IdleWaitMilliseconds(long ticksUntilCheck, long ticksPerSecond)
-        => (int)Math.Clamp(ticksUntilCheck * 1000 / ticksPerSecond, 16, (long)MaxIdle.TotalMilliseconds);
+        // Already due is answered before the multiplication. A due time of 0 (a new view, the start of a run) is minus the
+        // whole timestamp away, and where a tick is a nanosecond that times 1000 overflows after about 107 days awake.
+        => ticksUntilCheck <= 0
+            ? 16
+            : (int)Math.Clamp(ticksUntilCheck * 1000 / ticksPerSecond, 16, (long)MaxIdle.TotalMilliseconds);
 }
