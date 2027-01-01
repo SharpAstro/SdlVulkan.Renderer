@@ -99,6 +99,22 @@ public class ShutdownDrainTests
         during.ShouldBe([TimeSpan.Zero]);
     }
 
+    /// <summary>
+    /// The due time computed from the host's last interval is stored on the view, so zeroing the interval alone left the drain's first pass waiting for it after a
+    /// <c>Stop</c> with no event. The real <c>Run</c>, cancelled before it starts, so it makes no pass and opens no window.
+    /// </summary>
+    [Fact]
+    public void ARunAsksEveryCheckOnItsFirstPassWhateverAnEarlierRunStored()
+    {
+        var loop = new SdlEventLoop();
+        var view = new SdlWindowView(null!, null!) { NextCheckDueTimestamp = long.MaxValue };
+        loop.AddView(view);
+
+        loop.Run(new CancellationToken(canceled: true));
+
+        view.NextCheckDueTimestamp.ShouldBe(0);
+    }
+
     [Fact]
     public void FaultedDrainReturnsTrueAndLogsAWarning()
     {

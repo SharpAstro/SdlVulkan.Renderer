@@ -133,12 +133,15 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
     {
         var view = new SdlWindowView(window, renderer) { ClockSource = () => TimeProvider };
         _views[window.WindowId] = view;
-        AddToViewList(_viewList, view);
+        AddView(view);
         // The facts as they are now, so the first frame's composite is current. Read once here and then only when SDL
         // says they changed (RefreshHdrDisplay): an SDR app's frame loop does no HDR work.
         RefreshHdrDisplay(view);
         return view;
     }
+
+    // The list half of AddWindow, apart so a test can give the loop a view that has no window.
+    internal void AddView(SdlWindowView view) => AddToViewList(_viewList, view);
 
     /// <summary>
     /// Reads the window's HDR display facts (<see cref="SdlVulkanWindow.RefreshHdrDisplay"/>, which raises
@@ -450,6 +453,11 @@ public sealed class SdlEventLoop : IShutdownDrainLoop
         // This thread draws every frame: full speed whenever it runs, never an efficiency core for a window that is not
         // in the foreground (RenderThreadQos).
         RenderThreadQos.RequestForCurrentThread();
+
+        // Every check is asked on the first pass: a due time stored by an earlier run came from the idle interval its host
+        // stated then, and may be up to a second away (a ShutdownDrain looks for its end in that check).
+        foreach (var v in _viewList)
+            v.NextCheckDueTimestamp = 0;
 
         while (_running && !ct.IsCancellationRequested)
         {
